@@ -1,0 +1,55 @@
+# Einstellungen der Erhebung. Zeiten mit Zeitzone angeben.
+
+[erhebung]
+start = 2027-01-01T00:00:00+01:00
+ende  = 2028-01-01T00:00:00+01:00
+# Vor dem Start laufende Abrufe landen getrennt unter probe/, danach unter erhebung/.
+daten = "/srv/data-collector"
+# Ist hier ein Pfad eingetragen, muss dort ein Datenträger eingehängt sein, sonst startet kein Lauf.
+einhaengepunkt = "/srv/data-collector"
+# Unter diesem freien Speicher startet kein Lauf mehr.
+mindestens_frei_gb = 5
+
+[abruf]
+# Mit dieser Kennung stellt sich das Programm den Servern vor.
+kennung = "Mastodon-Data-Collector/2.0"
+# Mindestabstand in Sekunden zwischen zwei Anfragen an denselben Server.
+abstand = 1.1
+# Mastodon erlaubt 300 Abrufe mit Seitenangabe in 15 Minuten.
+abstand_seiten = 3.1
+gleichzeitige_server = 12
+zeitlimit = 30
+# Nach so vielen Minuten beginnt ein Lauf keine weiteren Einzelabrufe mehr, der nächste macht weiter.
+laufzeit_minuten = 40
+
+[strom]
+# Von hier kommt die öffentliche Zeitleiste mit allem, was dort ankommt.
+heim = "ifwo.eu"
+# Von diesen Instanzen kommt die lokale Zeitleiste.
+instanzen = [
+  "chaos.social", "troet.cafe", "norden.social", "social.tchncs.de",
+  "nrw.social", "social.cologne", "muenchen.social", "hessen.social",
+  "mastodon.world", "mas.to", "piaille.fr", "masto.es",
+]
+alle_stunden = 3
+ueberlappung_stunden = 1
+# Einmal am Tag wird bei der Heimatinstanz so weit zurückgelesen, um verspätet eingetroffene Beiträge zu erfassen.
+tief_stunden = 48
+
+[nachmessung]
+# Alter der Beiträge in Tagen, in dem sie bei ihrer Heimatinstanz nachgemessen werden.
+tage = [1, 7]
+# Höchstens so viele Seiten zu je 80 Konten bei Boosts und Favoriten.
+seiten = 5
+
+[panel]
+# Aus dieser Zeichenkette und dem Kontonamen ergibt sich die Reihenfolge der Auslosung.
+startwert = "Mastodon Data Collector 2027"
+deutsch = 2500
+andere = 2500
+top_deutsch = 100
+top_andere = 100
+
+[ausnahmen]
+# Diese Instanzen werden nicht direkt abgefragt.
+nicht_abfragen = ["literatur.social", "mastodon.art"]

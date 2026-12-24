@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Richtet den Befehl data-collector samt Manpage ein, mit --zeitplan auch den Dauerbetrieb über systemd.
+set -euo pipefail
+hier=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+ziel=~/bin; [ -d "$ziel" ] || ziel=~/.local/bin
+mkdir -p "$ziel" ~/.local/share/man/man1
+ln -sfn "$hier/data_collector.py" "$ziel/data-collector"
+ln -sfn "$hier/man/data-collector.1" ~/.local/share/man/man1/data-collector.1
+echo "Befehl eingerichtet: $ziel/data-collector"
+[ "${1:-}" = --zeitplan ] || exit 0
+
+daten=$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["erhebung"]["daten"])' "$hier/config.toml")
+sudo tee /etc/systemd/system/data-collector.service >/dev/null <<UNIT
+[Unit]
+Description=Mastodon Data Collector, ein Lauf
+RequiresMountsFor=$daten
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=$(id -un)
+ExecStart=/usr/bin/python3 "$hier/data_collector.py" lauf
+TimeoutStopSec=120
+Nice=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=$daten
+UNIT
+sudo tee /etc/systemd/system/data-collector.timer >/dev/null <<UNIT
+[Unit]
+Description=Mastodon Data Collector alle zehn Minuten
+
+[Timer]
+OnBootSec=3min
+OnCalendar=*:0/10
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl enable --now data-collector.timer
+systemctl list-timers data-collector.timer --no-pager | head -2

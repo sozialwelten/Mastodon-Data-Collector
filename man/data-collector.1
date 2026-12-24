@@ -1,0 +1,49 @@
+.TH DATA-COLLECTOR 1 "2026-12-24" "2.0" "Mastodon Data Collector"
+.SH NAME
+data-collector \- erhebt öffentliche Beiträge aus dem Fediverse
+.SH ÜBERSICHT
+.B data-collector
+[\fB\-\-config\fR \fIDATEI\fR]
+[\fB\-\-daten\fR \fIORDNER\fR]
+\fIBEFEHL\fR
+.SH BESCHREIBUNG
+Fragt öffentliche Schnittstellen von Mastodon-Instanzen ab und speichert jede Antwort unverändert. Ein Lauf erledigt, was gerade fällig ist, und holt nach Ausfällen das Fehlende nach. Im Dauerbetrieb startet systemd alle zehn Minuten einen Lauf. Es läuft immer nur einer.
+.SH BEFEHLE
+.TP
+.B lauf
+Liest fällige Zeitleisten, misst Beiträge nach, liest das Panel, wöchentlich Profile und Instanzkennzahlen.
+.TP
+.B stand
+Zeigt letzte Läufe, Rückstände, Fehler, freien Platz und Zeiten ohne Netz.
+.TP
+.BR auslosen " [" \-\-ersetzen ]
+Lost das Panel aus und schreibt \fIpanel/panel.json\fR. Ein vorhandenes Panel lässt sich mit \fB\-\-ersetzen\fR neu auslosen, solange die Erhebung nicht begonnen hat.
+.TP
+.BI pruefen " ORDNER"
+Vergleicht alle Dateien in \fIprobe\fR oder \fIerhebung\fR mit ihren Prüfsummen und liest jede ganz durch.
+.TP
+.BI altbestand " ORDNER AUSGABE"
+Zieht Konten aus JSON-Dateien der ersten Erhebung. Die Ausgabe gehört als \fI.json.gz\fR nach \fIpanel/kandidaten\fR.
+.SH OPTIONEN
+.TP
+.BI \-\-config " DATEI"
+Andere Einstellungsdatei.
+.TP
+.BI \-\-daten " ORDNER"
+Anderer Datenordner, etwa zum Ausprobieren. Der Einhängepunkt wird dann nicht geprüft.
+.SH DATEIEN
+.TP
+.I config.toml
+Zeitraum, Datenordner, Instanzen, Abstände und Umfang des Panels.
+.TP
+.I zustand.sqlite
+Was als Nächstes ansteht und welche Läufe es gab.
+.SH RÜCKGABEWERT
+0, wenn alles in Ordnung ist. 1 bei Fehlern, bei
+.B stand
+auch, wenn eine Zeitleiste länger als zwölf Stunden nicht gelesen wurde, bei
+.B pruefen
+bei fehlenden oder beschädigten Dateien.
+.SH SIEHE AUCH
+.BR systemctl (1),
+.BR sha256sum (1)

@@ -1,138 +1,72 @@
 # Mastodon Data Collector
 
-Ein umfassendes Python-Tool zur Sammlung und Analyse von Mastodon/Fediverse-Daten via API. Entwickelt für Data Analytics Projekte.
+Erhebt öffentliche Beiträge aus dem Fediverse über die Mastodon-API und speichert jede Serverantwort unverändert, zusammen mit Adresse, Zeitpunkt und Status der Anfrage. Version 2 ist für eine Erhebung über das ganze Jahr 2027 gebaut und läuft auf einem Raspberry Pi 4. Sie braucht Python ab 3.11 und keine weiteren Pakete.
 
-## Features
+Die Programme der ersten Erhebung von 2025 und 2026 liegen unverändert unter [erste-erhebung](erste-erhebung).
 
-- 📊 **Instanz-Statistiken**: User, Posts, Föderationsdaten
-- 📝 **Timeline-Daten**: Öffentliche und lokale Posts mit detaillierten Metriken
-- #️⃣ **Hashtag-Analyse**: Sammelt Posts zu beliebigen Hashtags
-- 🔥 **Trending Tags**: Aktuelle Trends mit historischen Daten
-- 📈 **Export-Formate**: CSV (für sofortige Analyse) und JSON (für Transformationen)
-- 💾 **SQLite-Import**: Strukturierte Datenbank für SQL-Analysen
-- 📦 **Kaggle-Export**: Bereite Daten für Kaggle-Upload auf
-- ⏰ **Cronjob-ready**: Automatische tägliche Datensammlung
+## Was erhoben wird
 
-## Installation
+**Zeitleisten.** Alle drei Stunden die öffentliche Zeitleiste einer Heimatinstanz und die lokalen Zeitleisten von zwölf weiteren Instanzen. Einmal am Tag wird die Zeitleiste der Heimatinstanz 48 Stunden zurückgelesen, weil Mastodon verspätet eingetroffene Beiträge nach ihrem Erstellungsdatum einsortiert. Öffentliche Zeitleisten enthalten keine Boosts und keine Antworten an andere Konten.
 
-```bash
-# Virtual Environment erstellen
-python3 -m venv mastodon-env
-source mastodon-env/bin/activate
+**Nachmessung.** Jeder Beitrag aus der Zeitleiste der Heimatinstanz wird nach einem und nach sieben Tagen dort abgefragt, wo er geschrieben wurde. Erst dort stehen verlässliche Zahlen zu Favoriten, Boosts und Antworten. Dazu kommen die sichtbaren Konten hinter Boosts und Favoriten und der Gesprächsverlauf. Das geht nur bei Servern, die ihre Beiträge wie Mastodon adressieren. Alle übrigen werden mit Grund vermerkt.
 
-# Abhängigkeiten installieren
-pip install requests pandas
+**Panel.** 5.000 ausgeloste Konten, je zur Hälfte deutschsprachig und anderssprachig, und je 100 Konten mit den meisten Followern. Gelesen werden täglich alle neuen Einträge samt Antworten und Boosts, wöchentlich das Profil.
+
+**Instanzkennzahlen.** Wöchentlich Angaben, Aktivität und Bedingungen aller beteiligten Instanzen.
+
+Instanzen, die Archivierung oder Forschung ausdrücklich untersagen, stehen unter `[ausnahmen]` in `config.toml` und werden nicht direkt abgefragt.
+
+## Auslosung
+
+Kandidaten sind alle Konten, die in der ersten Erhebung oder in den Probetagen vor dem Start öffentlich geschrieben haben. Ihre Sprache ist die, in der sie dort überwiegend schreiben. Die Reihenfolge ergibt sich aus dem SHA-256-Wert von Startwert und Kontoname und lässt sich damit nachrechnen. Aufgenommen wird der Reihe nach, wer bei der eigenen Instanz lesbar ist. `panel.json` enthält das Ergebnis und zu jedem verworfenen Konto den Grund.
+
+Weil nur Konten in die Auswahl kommen, die in diesen Zeiträumen geschrieben haben, sind aktive Konten stärker vertreten als stille.
+
+## Ablage
+
+```
+probe/        Abrufe vor dem Start
+erhebung/     Abrufe ab dem Start
+  rohdaten/JJJJ-MM-TT/ART_ZEIT.jsonl.gz
+  pruefsummen/JJJJ-MM-TT.sha256
+  zustand.sqlite
+panel/        Kandidaten und Ergebnis der Auslosung
 ```
 
-## Workflow
+Die erste Zeile einer Rohdatei nennt Lauf, Programmversion und Commit, jede weitere steht für eine Anfrage. Das Feld `antwort` enthält den Text, den der Server geschickt hat. Fehlgeschlagene Anfragen stehen mit ihrem Fehler ebenfalls darin. Ausnahme sind Fehlerseiten ohne JSON, die nach 2.000 Zeichen gekürzt und so gekennzeichnet werden. Alle Zeiten sind UTC.
 
-### 1. Daten sammeln
+`zustand.sqlite` hält nur fest, was als Nächstes ansteht und welche Läufe es gab. Die Prüfsummen lassen sich im Ordner `erhebung` auch mit `sha256sum -c` prüfen.
 
-```bash
-# Einfache Ausführung
-python mastodon_collector.py --instance https://mastodon.social
+Die Rohdaten enthalten personenbezogene Daten und gehören nicht in dieses Repo.
 
-# Mit eigenen Hashtags
-python mastodon_collector.py --instance https://mastodon.social \
-  --hashtags python datascience tech
+## Verhalten bei Ausfällen
 
-# Mit Access Token (optional)
-python mastodon_collector.py --instance https://mastodon.social \
-  --token YOUR_ACCESS_TOKEN
-```
+Ein Lauf erledigt, was fällig ist. Fällt das Netz oder der Rechner aus, liest der nächste Lauf ab dem letzten vollständigen Stand weiter. Zeiten ohne Netz werden vermerkt. Ohne eingehängten Datenträger, bei zu wenig Platz oder falsch gehender Uhr wird nichts erhoben.
 
-### 2. In SQLite-Datenbank importieren
+An jeden Server geht höchstens eine Anfrage gleichzeitig, mit mindestens 1,1 Sekunden Abstand, bei Abrufen mit Seitenangabe 3,1 Sekunden. Sperrzeiten der Server werden eingehalten.
+
+## Einrichten
 
 ```bash
-# Importiert alle CSV/JSON-Dateien in strukturierte Datenbank
-python import_to_sqlite.py --data-dir mastodon_data
-
-# Ergebnis: mastodon_analysis.db
-# - 4 Tabellen (posts, hashtag_posts, trending_tags, instance_stats)
-# - 4 Views für schnelle Analysen
-# - Automatische Duplikat-Erkennung
+./einrichten               # Befehl data-collector und Manpage
+./einrichten --zeitplan    # dazu ein Lauf alle zehn Minuten über systemd
 ```
 
-### 3. Für Kaggle exportieren
+Datenordner, Zeitraum und Instanzen stehen in `config.toml`.
+
+## Befehle
 
 ```bash
-# Erstellt bereinigte CSV-Dateien für Kaggle-Upload
-python export_to_kaggle.py --db mastodon_analysis.db
-
-# Ergebnis: kaggle_export/ Verzeichnis
-# - 8 CSV-Dateien (Hauptdaten + aggregierte Views)
-# - README.md (Kaggle-Beschreibung)
-# - data_dictionary.csv (Spalten-Dokumentation)
+data-collector lauf                      # erledigt, was gerade fällig ist
+data-collector stand                     # was erhoben ist und was aussteht
+data-collector auslosen                  # lost das Panel aus
+data-collector pruefen ORDNER            # vergleicht Prüfsummen und liest jede Datei
+data-collector altbestand ORDNER DATEI   # Kandidaten aus der ersten Erhebung
+data-collector --daten ORDNER lauf       # Ausprobieren in einem anderen Ordner
 ```
 
-## Cronjob einrichten
-
-```bash
-# Crontab öffnen
-crontab -e
-
-# Täglich um 3:00 Uhr Daten sammeln
-0 3 * * * /pfad/zum/mastodon-env/bin/python /pfad/zum/mastodon_collector.py --instance https://mastodon.social >> /pfad/zu/cronjob.log 2>&1
-```
-
-## Gesammelte Daten
-
-### Rohdaten (mastodon_data/)
-- **CSV-Dateien**: posts_analysis, hashtag_analysis, local_posts, trending_tags, instance_stats
-- **JSON-Dateien**: public_timeline, hashtag_posts, local_timeline, instance_info
-
-### SQLite-Datenbank (mastodon_analysis.db)
-- **Tabellen**: posts, hashtag_posts, trending_tags, instance_stats
-- **Views**: daily_stats, hashtag_performance, hourly_activity, language_stats
-
-### Kaggle-Export (kaggle_export/)
-- 8 bereinigte CSV-Dateien mit vollständiger Dokumentation
-
-## Analysemöglichkeiten
-
-- **Zeitreihen**: Posting-Aktivität nach Stunden/Wochentagen
-- **Engagement**: Faktoren für Likes/Reblogs/Replies
-- **Hashtag-Vergleich**: Performance verschiedener Tags
-- **Event-Analysen**: Before/During/After Vergleiche
-- **Sprach-Distribution**: Mehrsprachigkeit im Fediverse
-- **Lokal vs. Föderal**: Unterschiede in Reichweite und Interaktion
-- **Job-Plattform-Forschung**: fedihire/hiring Hashtag-Analysen
-
-## Tools & Integration
-
-- **Power BI**: SQLite-Datenbank direkt verbinden
-- **Tableau / Looker Studio**: CSV-Export nutzen
-- **Python/R**: Pandas/dplyr für Analysen
-- **SQL**: Strukturierte Abfragen auf SQLite-DB
-- **Kaggle**: Dataset-Veröffentlichung für Community
-
-## Access Token erstellen (optional)
-
-1. Gehe zu: `https://deine-instanz.de/settings/applications/new`
-2. App-Name: "Data Collector"
-3. Berechtigungen: Nur **"read"** anhaken
-4. Token kopieren und mit `--token` verwenden
-
-## Technische Details
-
-- **API-Limit**: 40 Posts pro Request (Mastodon-Standard)
-- **Pagination**: Automatisch über mehrere Seiten
-- **Rate Limiting**: 1 Sekunde Pause zwischen Requests
-- **Standardmäßig gesammelt**: ~2.000-3.000 Posts pro Durchlauf
-- **Duplikat-Handling**: Automatisch beim SQLite-Import
+Näheres in `man data-collector`.
 
 ## Lizenz
 
-GPL-3.0
-
-## Autor
-
-Michael Karbacher
-
-## Beitragen
-
-Issues und Pull Requests sind willkommen!
-
-## Haftungsausschluss
-
-Dieses Tool respektiert die Mastodon API-Limits und sammelt nur öffentlich verfügbare Daten. Bitte beachte die Datenschutzrichtlinien deiner Instanz und verwende die Daten verantwortungsvoll.
+GPL-3.0-or-later, siehe [LICENSE](LICENSE).
