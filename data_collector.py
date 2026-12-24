@@ -519,7 +519,8 @@ class Sammler:
             if a.status != 200 or not isinstance(a.daten, list):
                 return gefunden, f"Status {a.status}"
             gefunden += [schlank(b) for b in a.daten]
-            if not a.daten or lies_zeit(a.daten[-1]["created_at"]) < seit:
+            # Nachgeladene alte Beiträge stehen mit altem Datum zwischen neuen. Schluss ist erst, wenn die ganze Seite alt ist.
+            if not a.daten or max(lies_zeit(b["created_at"]) for b in a.daten) < seit:
                 return gefunden, None
             letzte = a.daten[-1]["id"]
 
@@ -713,7 +714,7 @@ class Sammler:
                 eigene += [schlank(b) for b in a.daten if not b.get("reblog")]
             if a.daten and neuester is None:
                 neuester = a.daten[0]["id"]
-            if len(a.daten) < 40 or (not z["letzter"] and lies_zeit(a.daten[-1]["created_at"]) < erster):
+            if len(a.daten) < 40 or (not z["letzter"] and max(lies_zeit(b["created_at"]) for b in a.daten) < erster):
                 return neuester, n, eigene, "da"
             letzte = a.daten[-1]["id"]
         return neuester, n, eigene, "da, gekürzt"
