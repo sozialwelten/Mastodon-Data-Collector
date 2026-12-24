@@ -30,7 +30,7 @@ Instanzen, die Archivierung oder Forschung ausdrücklich untersagen, werden nich
 
 **Kern.** Die ersten 1.000 gelosten Konten ohne Bots. Bei ihnen werden auch die eigenen Beiträge nach sieben Tagen nachgemessen und monatlich die öffentlichen Folgelisten gelesen. Damit lässt sich verfolgen, wer wem antwortet, wer erwidert und ob sich beide vorher kannten.
 
-**Vertiefte Fälle.** Für einzelne Instanzen werden alle Konten gelesen, die dort öffentlich schreiben oder im öffentlichen Verzeichnis stehen, so wie sonst nur der Kern. Damit lässt sich eine Gemeinschaft als Ganzes betrachten. Derzeit gilt das für ifwo.eu, die der Autor selbst betreibt. Veröffentlicht werden dazu nur zusammengefasste Zahlen.
+**Vertiefte Fälle.** Für einzelne Instanzen werden alle Konten gelesen, die dort öffentlich schreiben oder im öffentlichen Verzeichnis stehen, so wie sonst nur der Kern. Damit lässt sich eine Gemeinschaft als Ganzes betrachten. Derzeit gilt das für ifwo.eu, die der Autor selbst betreibt, und für social.anoxinon.de, bei deren Trägerverein er im Vorstand ist. Veröffentlicht werden dazu nur zusammengefasste Zahlen.
 
 **Schlagworte.** Täglich die Beiträge zu Schlagworten aus vier Bereichen: Arbeit, Wirtschaft, Infrastruktur und Gabe. Sie ergänzen den Volltext der übrigen Beiträge und gehen nicht in die Auslosung ein.
 

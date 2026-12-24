@@ -61,7 +61,7 @@ instanzprobe = 2000
 [faelle]
 # Vertiefte Fälle: alle Konten, die hier öffentlich schreiben oder im Verzeichnis stehen, werden täglich gelesen,
 # ihre Beiträge nachgemessen und ihre öffentlichen Folgelisten monatlich erhoben.
-instanzen = ["ifwo.eu"]
+instanzen = ["ifwo.eu", "social.anoxinon.de"]
 
 [schlagworte]
 # Täglich gelesen, jeweils so weit zurück wie tief_stunden. Jede Instanz sieht nur, was bei ihr ankommt.
