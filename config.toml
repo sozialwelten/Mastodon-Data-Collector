@@ -59,7 +59,7 @@ instanzprobe = 2000
 
 [schlagworte]
 # Täglich gelesen, jeweils so weit zurück wie tief_stunden. Jede Instanz sieht nur, was bei ihr ankommt.
-instanzen = ["ifwo.eu", "chaos.social", "troet.cafe", "mastodon.world", "mas.to"]
+instanzen = ["ifwo.eu", "social.tchncs.de", "norden.social", "mastodon.world", "mas.to"]
 
 [schlagworte.gruppen]
 arbeit = ["fedihire", "getfedihired", "jobsuche", "stellenangebot", "arbeitslos", "arbeitslosigkeit", "kündigung", "stellenabbau", "kurzarbeit", "layoffs", "unemployment"]
