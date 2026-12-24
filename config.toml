@@ -12,7 +12,7 @@ mindestens_frei_gb = 5
 
 [abruf]
 # Mit dieser Kennung stellt sich das Programm den Servern vor.
-kennung = "Mastodon-Data-Collector/2.0"
+kennung = "Mastodon-Data-Collector/2.0 (+https://github.com/sozialwelten/Mastodon-Data-Collector)"
 # Mindestabstand in Sekunden zwischen zwei Anfragen an denselben Server.
 abstand = 1.1
 # Mastodon erlaubt 300 Abrufe mit Seitenangabe in 15 Minuten.
@@ -49,6 +49,23 @@ deutsch = 2500
 andere = 2500
 top_deutsch = 100
 top_andere = 100
+# Kern: die zuerst gelosten Konten ohne Bots. Hier werden auch die eigenen Beiträge nachgemessen
+# und monatlich die öffentlichen Folgelisten gelesen, höchstens so viele Seiten zu je 80 Konten.
+kern_deutsch = 500
+kern_andere = 500
+folgeseiten = 25
+# So viele Server beliebiger Fediverse-Software werden ausgelost und wöchentlich auf ihr Fortbestehen geprüft.
+instanzprobe = 2000
+
+[schlagworte]
+# Täglich gelesen, jeweils so weit zurück wie tief_stunden. Jede Instanz sieht nur, was bei ihr ankommt.
+instanzen = ["ifwo.eu", "chaos.social", "troet.cafe", "mastodon.world", "mas.to"]
+
+[schlagworte.gruppen]
+arbeit = ["fedihire", "getfedihired", "jobsuche", "stellenangebot", "arbeitslos", "arbeitslosigkeit", "kündigung", "stellenabbau", "kurzarbeit", "layoffs", "unemployment"]
+wirtschaft = ["wirtschaftskrise", "rezession", "inflation", "insolvenz", "armut", "ichbinarmutsbetroffen", "recession", "costofliving"]
+infrastruktur = ["mastoadmin", "fediadmin", "fediblock", "mastodonadmin", "serverkosten", "selfhosting", "instanz"]
+gabe = ["followerpower", "fedihilfe", "fedihelp", "neuhier", "introduction", "vorstellung", "spenden", "crowdfunding", "mutualaid"]
 
 [ausnahmen]
 # Diese Instanzen werden nicht direkt abgefragt.

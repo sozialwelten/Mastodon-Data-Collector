@@ -4,23 +4,43 @@ Erhebt öffentliche Beiträge aus dem Fediverse über die Mastodon-API und speic
 
 Die Programme der ersten Erhebung von 2025 und 2026 liegen unverändert unter [erste-erhebung](erste-erhebung).
 
+## Worum es geht
+
+Die Erhebung gehört zu einem nicht kommerziellen sozialwissenschaftlichen Vorhaben. Es fragt, was das Fediverse zusammenhält: wie Beiträge weitergegeben und erwidert werden, wer dabei auf wen trifft und wovon die Infrastruktur lebt. Theoretischer Ausgangspunkt ist die Gabentheorie nach Marcel Mauss.
+
+Mehr dazu in öffentlichen Vorträgen:
+
+- [Was hält das Fediverse zusammen? Von der Gabenökonomie zur Frage der Erforschbarkeit](https://media.ccc.de/v/inselchaos2026-110926-was-halt-das-fediv), InselChaos 2026
+- [Beyond the Gift Economy: Reciprocity, Infrastructure, and the Fediverse's Bill](https://fair.tube/w/ehWzHf3WtA2zA3jtVgLFYb), FediDay 2026
+- [Improving Researchability of the Fediverse](https://fair.tube/w/ug1VCR3HR98HVNx7KGZ8JG), Podiumsdiskussion, FediDay 2026
+
+## Umgang mit den Daten
+
+Abgefragt wird nur, was ohne Anmeldung öffentlich ist. Die Rohdaten werden nicht veröffentlicht. Auswertungen erscheinen ohne Kontonamen und ohne wörtliche Zitate, über die sich Personen finden lassen. Training von Sprachmodellen und kommerzielle Nutzung sind ausgeschlossen.
+
+Instanzen, die Archivierung oder Forschung ausdrücklich untersagen, werden nicht direkt abgefragt. Sie stehen unter `[ausnahmen]` in `config.toml`. Wer eine Instanz betreibt und dort ebenfalls stehen möchte, kann ein Issue eröffnen.
+
 ## Was erhoben wird
 
 **Zeitleisten.** Alle drei Stunden die öffentliche Zeitleiste einer Heimatinstanz und die lokalen Zeitleisten von zwölf weiteren Instanzen. Einmal am Tag wird die Zeitleiste der Heimatinstanz 48 Stunden zurückgelesen, weil Mastodon verspätet eingetroffene Beiträge nach ihrem Erstellungsdatum einsortiert. Öffentliche Zeitleisten enthalten keine Boosts und keine Antworten an andere Konten.
 
 **Nachmessung.** Jeder Beitrag aus der Zeitleiste der Heimatinstanz wird nach einem und nach sieben Tagen dort abgefragt, wo er geschrieben wurde. Erst dort stehen verlässliche Zahlen zu Favoriten, Boosts und Antworten. Dazu kommen die sichtbaren Konten hinter Boosts und Favoriten und der Gesprächsverlauf. Das geht nur bei Servern, die ihre Beiträge wie Mastodon adressieren. Alle übrigen werden mit Grund vermerkt.
 
-**Panel.** 5.000 ausgeloste Konten, je zur Hälfte deutschsprachig und anderssprachig, und je 100 Konten mit den meisten Followern. Gelesen werden täglich alle neuen Einträge samt Antworten und Boosts, wöchentlich das Profil.
+**Panel.** 5.000 ausgeloste Konten, je zur Hälfte deutschsprachig und anderssprachig, und je 100 Konten mit den meisten Followern. Dazu die Kontaktkonten der beteiligten Instanzen. Gelesen werden täglich alle neuen Einträge samt Antworten und Boosts, wöchentlich das Profil.
 
-**Instanzkennzahlen.** Wöchentlich Angaben, Aktivität und Bedingungen aller beteiligten Instanzen.
+**Kern.** Die ersten 1.000 gelosten Konten ohne Bots. Bei ihnen werden auch die eigenen Beiträge nach sieben Tagen nachgemessen und monatlich die öffentlichen Folgelisten gelesen. Damit lässt sich verfolgen, wer wem antwortet, wer erwidert und ob sich beide vorher kannten.
 
-Instanzen, die Archivierung oder Forschung ausdrücklich untersagen, stehen unter `[ausnahmen]` in `config.toml` und werden nicht direkt abgefragt.
+**Schlagworte.** Täglich die Beiträge zu Schlagworten aus vier Bereichen: Arbeit, Wirtschaft, Infrastruktur und Gabe. Sie ergänzen den Volltext der übrigen Beiträge und gehen nicht in die Auslosung ein.
+
+**Instanzkennzahlen.** Wöchentlich Angaben, Aktivität, Bedingungen, veröffentlichte Sperrlisten und `robots.txt` aller beteiligten Instanzen, dazu die Liste der Server, die der Heimatinstanz bekannt sind.
+
+**Instanzprobe.** 2.000 ausgeloste Server beliebiger Fediverse-Software, die vor dem Start geantwortet haben. Wöchentlich wird geprüft, ob es sie noch gibt, und wie viele Konten sie melden. Nach drei erfolglosen Versuchen an verschiedenen Tagen gilt ein Server in dieser Woche als nicht erreichbar.
 
 ## Auslosung
 
-Kandidaten sind alle Konten, die in der ersten Erhebung oder in den Probetagen vor dem Start öffentlich geschrieben haben. Ihre Sprache ist die, in der sie dort überwiegend schreiben. Die Reihenfolge ergibt sich aus dem SHA-256-Wert von Startwert und Kontoname und lässt sich damit nachrechnen. Aufgenommen wird der Reihe nach, wer bei der eigenen Instanz lesbar ist. `panel.json` enthält das Ergebnis und zu jedem verworfenen Konto den Grund.
+Kandidaten sind alle Konten, die in der ersten Erhebung oder in den Probetagen vor dem Start in einer der gelesenen Zeitleisten standen. Ihre Sprache ist die, in der sie dort überwiegend schreiben. Die Reihenfolge ergibt sich aus dem SHA-256-Wert von Startwert und Kontoname und lässt sich damit nachrechnen. Aufgenommen wird der Reihe nach, wer bei der eigenen Instanz lesbar ist. `panel.json` enthält das Ergebnis und zu jedem verworfenen Konto den Grund.
 
-Weil nur Konten in die Auswahl kommen, die in diesen Zeiträumen geschrieben haben, sind aktive Konten stärker vertreten als stille.
+Weil nur Konten in die Auswahl kommen, die in diesen Zeiträumen geschrieben haben, sind aktive Konten stärker vertreten als stille. Konten der Instanzen, deren lokale Zeitleiste gelesen wird, haben eine höhere Chance als andere.
 
 ## Ablage
 
@@ -33,7 +53,7 @@ erhebung/     Abrufe ab dem Start
 panel/        Kandidaten und Ergebnis der Auslosung
 ```
 
-Die erste Zeile einer Rohdatei nennt Lauf, Programmversion und Commit, jede weitere steht für eine Anfrage. Das Feld `antwort` enthält den Text, den der Server geschickt hat. Fehlgeschlagene Anfragen stehen mit ihrem Fehler ebenfalls darin. Ausnahme sind Fehlerseiten ohne JSON, die nach 2.000 Zeichen gekürzt und so gekennzeichnet werden. Alle Zeiten sind UTC.
+Die erste Zeile einer Rohdatei nennt Lauf, Programmversion und Commit, jede weitere steht für eine Anfrage. Das Feld `antwort` enthält den Text, den der Server geschickt hat. Fehlgeschlagene Anfragen stehen mit ihrem Fehler ebenfalls darin. Ausnahme sind Antworten ohne JSON, die nach 20.000 Zeichen gekürzt und so gekennzeichnet werden. Alle Zeiten sind UTC.
 
 `zustand.sqlite` hält nur fest, was als Nächstes ansteht und welche Läufe es gab. Die Prüfsummen lassen sich im Ordner `erhebung` auch mit `sha256sum -c` prüfen.
 

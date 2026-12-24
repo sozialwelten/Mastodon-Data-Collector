@@ -11,13 +11,13 @@ Fragt öffentliche Schnittstellen von Mastodon-Instanzen ab und speichert jede A
 .SH BEFEHLE
 .TP
 .B lauf
-Liest fällige Zeitleisten, misst Beiträge nach, liest das Panel, wöchentlich Profile und Instanzkennzahlen.
+Liest fällige Zeitleisten, misst Beiträge nach, liest Schlagworte und Panel, wöchentlich Profile, Instanzkennzahlen und Instanzprobe, monatlich die Folgelisten des Kerns.
 .TP
 .B stand
 Zeigt letzte Läufe, Rückstände, Fehler, freien Platz und Zeiten ohne Netz.
 .TP
 .BR auslosen " [" \-\-ersetzen ]
-Lost das Panel aus und schreibt \fIpanel/panel.json\fR. Ein vorhandenes Panel lässt sich mit \fB\-\-ersetzen\fR neu auslosen, solange die Erhebung nicht begonnen hat.
+Lost Panel, Kern und Instanzprobe aus und schreibt \fIpanel/panel.json\fR. Ein vorhandenes Panel lässt sich mit \fB\-\-ersetzen\fR neu auslosen, solange die Erhebung nicht begonnen hat.
 .TP
 .BI pruefen " ORDNER"
 Vergleicht alle Dateien in \fIprobe\fR oder \fIerhebung\fR mit ihren Prüfsummen und liest jede ganz durch.
@@ -34,7 +34,7 @@ Anderer Datenordner, etwa zum Ausprobieren. Der Einhängepunkt wird dann nicht g
 .SH DATEIEN
 .TP
 .I config.toml
-Zeitraum, Datenordner, Instanzen, Abstände und Umfang des Panels.
+Zeitraum, Datenordner, Instanzen, Schlagworte, Abstände, Ausnahmen und Umfang des Panels.
 .TP
 .I zustand.sqlite
 Was als Nächstes ansteht und welche Läufe es gab.

@@ -3,8 +3,8 @@
 """data-collector: erhebt öffentliche Beiträge aus dem Fediverse über die Mastodon-API.
 
 Jede Serverantwort wird unverändert gespeichert, dazu Adresse, Zeitpunkt und Status.
-Ein Lauf erledigt, was gerade fällig ist: Zeitleisten, Nachmessung, Panel, Profile,
-Instanzkennzahlen. Fiel der Rechner oder das Netz aus, holt der nächste Lauf das Fehlende nach.
+Ein Lauf erledigt, was gerade fällig ist: Zeitleisten, Nachmessung, Schlagworte, Panel, Profile,
+Folgelisten, Instanzkennzahlen und Instanzprobe. Fiel der Rechner oder das Netz aus, holt der nächste Lauf das Fehlende nach.
 """
 import argparse
 import collections
@@ -152,6 +152,7 @@ class Server:
         self.verbindung = None
         self.frei_ab = 0.0
         self.roh = None
+        self.versuche = 3
 
     def zu(self):
         if self.verbindung:
@@ -197,7 +198,7 @@ class Server:
         """Fragt ab, schreibt die Antwort in die Rohdatei und gibt sie zurück."""
         seiten = re.search(r"[?&](max_id|since_id|min_id)=", pfad)
         grund = ""
-        for versuch in range(3):
+        for versuch in range(self.versuche):
             pause(self.frei_ab - time.monotonic())
             if ABBRUCH.is_set():
                 raise ServerWeg("beendet")
@@ -220,8 +221,8 @@ class Server:
                     zeile["endadresse"] = adresse
                 zeile.update(status=status, dauer_ms=round((time.monotonic() - uhr) * 1000), empfangen=menge,
                              kopf={n: kopf[n] for n in ("Date", "Link", "X-RateLimit-Remaining") if kopf.get(n)})
-                if antwort.daten is None and len(text) > 2000:
-                    zeile.update(gekuerzt=True, antwort=text[:2000])
+                if antwort.daten is None and len(text) > 20000:
+                    zeile.update(gekuerzt=True, antwort=text[:20000])
                 else:
                     zeile["antwort"] = text
                 self.roh.abruf(**zeile)
@@ -293,10 +294,14 @@ CREATE TABLE IF NOT EXISTS laeufe(id INTEGER PRIMARY KEY, art TEXT, beginn TEXT,
   anfragen INT, fehler INT, empfangen INT, datei TEXT, sha256 TEXT, angaben TEXT);
 CREATE TABLE IF NOT EXISTS strom(server TEXT PRIMARY KEY, bis TEXT, tief TEXT, wieder REAL DEFAULT 0, meldung TEXT);
 CREATE TABLE IF NOT EXISTS messungen(uri TEXT, tag INT, server TEXT, kennung TEXT, faellig REAL, versuche INT DEFAULT 0,
-  ergebnis TEXT, gemessen REAL, PRIMARY KEY(uri, tag)) WITHOUT ROWID;
+  ergebnis TEXT, gemessen REAL, quelle TEXT, PRIMARY KEY(uri, tag)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS messungen_offen ON messungen(faellig) WHERE ergebnis IS NULL;
 CREATE TABLE IF NOT EXISTS konten(schluessel TEXT PRIMARY KEY, server TEXT, kennung TEXT, gruppen TEXT, letzter TEXT,
-  tag TEXT DEFAULT '', woche TEXT DEFAULT '', wieder REAL DEFAULT 0, status TEXT);
+  tag TEXT DEFAULT '', woche TEXT DEFAULT '', monat TEXT DEFAULT '', wieder REAL DEFAULT 0, status TEXT);
+CREATE TABLE IF NOT EXISTS schlagworte(server TEXT, wort TEXT, bis TEXT, tag TEXT DEFAULT '', wieder REAL DEFAULT 0,
+  status TEXT, PRIMARY KEY(server, wort));
+CREATE TABLE IF NOT EXISTS instanzprobe(server TEXT PRIMARY KEY, woche TEXT DEFAULT '', versuche INT DEFAULT 0,
+  wieder REAL DEFAULT 0, status TEXT, zuletzt_da TEXT);
 CREATE TABLE IF NOT EXISTS instanzen(server TEXT PRIMARY KEY, woche TEXT DEFAULT '', wieder REAL DEFAULT 0, status TEXT);
 CREATE TABLE IF NOT EXISTS gesehen(uri TEXT PRIMARY KEY, schluessel TEXT, sprache TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS kandidaten(schluessel TEXT PRIMARY KEY, name TEXT, server TEXT, follower INT, bot INT);
@@ -358,7 +363,7 @@ class Sammler:
 
     def an(self, name, roh):
         s = self.server.setdefault(name, Server(name, self.k["abruf"]))
-        s.roh = roh
+        s.roh, s.versuche = roh, 3
         return s
 
     def pruefe_netz(self):
@@ -459,8 +464,9 @@ class Sammler:
     def konten_faellig(self, spalte):
         if self.phase == "erhebung" and jetzt() >= self.ende:
             return []
-        wert = self.tag() if spalte == "tag" else self.woche()
-        return self.db.execute(f"SELECT * FROM konten WHERE {spalte}<>? AND wieder<=? ORDER BY schluessel",
+        wert = {"tag": self.tag, "woche": self.woche, "monat": self.monat}[spalte]()
+        nur = " AND ' '||gruppen||' ' LIKE '% kern %'" if spalte == "monat" else ""
+        return self.db.execute(f"SELECT * FROM konten WHERE {spalte}<>? AND wieder<=?{nur} ORDER BY schluessel",
                                (wert, time.time())).fetchall()
 
     def instanzen_faellig(self):
@@ -477,6 +483,25 @@ class Sammler:
     def tag():
         return f"{jetzt():%Y-%m-%d}"
 
+    def schlagworte_faellig(self):
+        k = self.k["schlagworte"]
+        for server in k["instanzen"]:
+            for wort in (w for gruppe in k["gruppen"].values() for w in gruppe):
+                self.db.execute("INSERT OR IGNORE INTO schlagworte(server,wort) VALUES(?,?)", (server, wort))
+        self.db.commit()
+        if self.phase == "erhebung" and jetzt() >= self.ende:
+            return []
+        return self.db.execute("SELECT * FROM schlagworte WHERE tag<>? AND wieder<=?", (self.tag(), time.time())).fetchall()
+
+    def instanzprobe_faellig(self):
+        if self.phase == "erhebung" and jetzt() >= self.ende:
+            return []
+        return self.db.execute("SELECT * FROM instanzprobe WHERE woche<>? AND wieder<=?", (self.woche(), time.time())).fetchall()
+
+    @staticmethod
+    def monat():
+        return f"{jetzt():%Y-%m}"
+
     @staticmethod
     def woche():
         return f"{jetzt():%G-W%V}"
@@ -485,10 +510,10 @@ class Sammler:
 
     def zeitleiste(self, s, auftrag):
         """Liest eine Zeitleiste rückwärts bis zum gewünschten Zeitpunkt."""
-        seit, lokal = auftrag
+        seit, weg = auftrag
         gefunden, letzte = [], None
         while True:
-            a = s.hole("/api/v1/timelines/public?limit=40" + ("&local=true" if lokal else "")
+            a = s.hole(f"/api/v1/timelines/{weg}"
                        + (f"&max_id={quote(letzte)}" if letzte else ""))
             if a.status != 200 or not isinstance(a.daten, list):
                 return gefunden, f"Status {a.status}"
@@ -502,7 +527,8 @@ class Sammler:
             beginn, neu, fehler = roh.beginn, 0, []
             # Zeitleisten werden immer ganz gelesen, auch wenn die Laufzeit überschritten ist.
             alte, self.schluss = self.schluss, float("inf")
-            arbeit = {n: [(seit, n != self.heim)] for n, (seit, _) in faellig.items()}
+            arbeit = {n: [(seit, "public?limit=40" + ("" if n == self.heim else "&local=true"))]
+                      for n, (seit, _) in faellig.items()}
             anzahl = 0
             for name, fertig, weg in self.je_server(arbeit, self.zeitleiste, roh):
                 meldung = weg or (fertig[0][1][1] if fertig else "nicht gelesen")
@@ -530,27 +556,31 @@ class Sammler:
     def verbuche(self, name, beitraege):
         neu = 0
         for b in beitraege:
-            erstellt = lies_zeit(b["created_at"]).timestamp()
             if self.phase == "probe":
                 self.merke_kandidat(b)
-            if name != self.heim or (self.phase == "erhebung" and not
-                                     self.start.timestamp() <= erstellt < self.ende.timestamp()):
-                continue
-            server, kennung = heimat_des_beitrags(b)
-            grund = None
-            if not server or not server_gueltig(server):
-                grund = "keine Mastodon-Adresse"
-            elif server in self.ausnahmen:
-                grund = "ausgenommen"
-            tage = self.k["nachmessung"]["tage"]
-            for i, tag in enumerate(tage):
-                faellig = erstellt + tag * 86400
-                ergebnis = grund
-                # Kommt ein Beitrag so spät, dass schon die nächste Messung ansteht, entfällt diese.
-                if not grund and i + 1 < len(tage) and time.time() > erstellt + (tage[i + 1] - 1) * 86400:
-                    ergebnis = "zu spät eingetroffen"
-                neu += self.db.execute("INSERT OR IGNORE INTO messungen(uri,tag,server,kennung,faellig,ergebnis)"
-                                       " VALUES(?,?,?,?,?,?)", (b["uri"], tag, server, kennung, faellig, ergebnis)).rowcount
+            if name == self.heim:
+                neu += self.merke_vor(b, self.k["nachmessung"]["tage"], "strom")
+        return neu
+
+    def merke_vor(self, b, tage, quelle):
+        """Merkt einen Beitrag zur Nachmessung vor. Mehrfach gefundene Beiträge werden einmal gemessen."""
+        erstellt = lies_zeit(b["created_at"]).timestamp()
+        if self.phase == "erhebung" and not self.start.timestamp() <= erstellt < self.ende.timestamp():
+            return 0
+        server, kennung = heimat_des_beitrags(b)
+        grund, neu = None, 0
+        if not server or not server_gueltig(server):
+            grund = "keine Mastodon-Adresse"
+        elif server in self.ausnahmen:
+            grund = "ausgenommen"
+        for i, tag in enumerate(tage):
+            ergebnis = grund
+            # Kommt ein Beitrag so spät, dass schon die nächste Messung ansteht, entfällt diese.
+            if not grund and i + 1 < len(tage) and time.time() > erstellt + (tage[i + 1] - 1) * 86400:
+                ergebnis = "zu spät eingetroffen"
+            neu += self.db.execute("INSERT OR IGNORE INTO messungen(uri,tag,server,kennung,faellig,ergebnis,quelle)"
+                                   " VALUES(?,?,?,?,?,?,?)", (b["uri"], tag, server, kennung, erstellt + tag * 86400,
+                                                              ergebnis, quelle)).rowcount
         return neu
 
     def merke_kandidat(self, b):
@@ -561,7 +591,47 @@ class Sammler:
         self.db.execute("INSERT INTO kandidaten VALUES(:schluessel,:name,:server,:follower,:bot) ON CONFLICT(schluessel)"
                         " DO UPDATE SET follower=max(follower,excluded.follower), bot=excluded.bot", konto)
 
+    # ---- Schlagworte
+
+    def schlagworte(self, faellig):
+        nun, tief = jetzt(), timedelta(hours=self.k["strom"]["tief_stunden"])
+        with self.lauf("schlagworte") as (roh, angaben):
+            arbeit, wer = collections.defaultdict(list), collections.defaultdict(list)
+            for z in faellig:
+                seit = (lies_zeit(z["bis"]) if z["bis"] else nun) - tief
+                if self.phase == "erhebung":
+                    seit = max(seit, self.start) if z["bis"] else self.start
+                arbeit[z["server"]].append((seit, f"tag/{quote(z['wort'])}?limit=40"))
+                wer[z["server"]].append(z)
+            anzahl, neu, zaehler, ausfaelle, tag = 0, 0, collections.Counter(), [], f"{nun:%Y-%m-%d}"
+            for name, fertig, weg in self.je_server(arbeit, self.zeitleiste, roh):
+                for z, (_, (beitraege, meldung)) in zip(wer[name], fertig):
+                    anzahl += len(beitraege)
+                    for b in beitraege:
+                        neu += self.merke_vor(b, self.k["nachmessung"]["tage"][-1:], "schlagwort")
+                    zaehler[meldung or "gelesen"] += 1
+                    self.db.execute("UPDATE schlagworte SET tag=?, status=?, bis=coalesce(?,bis) WHERE server=? AND wort=?",
+                                    (tag, meldung or "gelesen", None if meldung else iso(nun), name, z["wort"]))
+                if weg and weg != "beendet":
+                    ausfaelle.append((name, weg))
+            self.vertage("schlagworte", ausfaelle)
+            angaben.update({"fällig": len(faellig), "Beiträge": anzahl, "zur Nachmessung": neu, **zaehler})
+
     # ---- Nachmessung
+
+    @staticmethod
+    def seitenweise(s, pfad, hoechstens):
+        """Folgt den Verweisen auf weitere Seiten. Gibt den Status der ersten Seite zurück."""
+        erster = None
+        for _ in range(hoechstens):
+            a = s.hole(pfad)
+            erster = erster or a.status
+            m = re.search(r'<([^>]+)>;\s*rel="next"', a.kopf.get("Link") or "")
+            if not m or a.status != 200 or not a.daten:
+                break
+            u = urlsplit(m[1])
+            pfad = f"{u.path}?{u.query}"
+        return erster
 
     def messe(self, s, z):
         a = s.hole(f"/api/v1/statuses/{z['kennung']}")
@@ -572,14 +642,8 @@ class Sammler:
         if a.daten.get("uri") != z["uri"]:
             return "andere Adresse"
         for feld, weg in (("reblogs_count", "reblogged_by"), ("favourites_count", "favourited_by")):
-            pfad = f"/api/v1/statuses/{z['kennung']}/{weg}?limit=80" if a.daten.get(feld) else None
-            for _ in range(self.k["nachmessung"]["seiten"]):
-                if not pfad:
-                    break
-                liste = s.hole(pfad)
-                m = re.search(r'<([^>]+)>;\s*rel="next"', liste.kopf.get("Link") or "")
-                u = urlsplit(m[1]) if m and liste.status == 200 and liste.daten else None
-                pfad = f"{u.path}?{u.query}" if u else None
+            if a.daten.get(feld):
+                self.seitenweise(s, f"/api/v1/statuses/{z['kennung']}/{weg}?limit=80", self.k["nachmessung"]["seiten"])
         if a.daten.get("replies_count"):
             s.hole(f"/api/v1/statuses/{z['kennung']}/context")
         return "fertig"
@@ -611,7 +675,10 @@ class Sammler:
         datei = self.wurzel / "panel" / "panel.json"
         if not datei.exists():
             return False
-        for konto in json.loads(datei.read_text(encoding="utf-8"))["konten"]:
+        inhalt = json.loads(datei.read_text(encoding="utf-8"))
+        for server in inhalt["instanzprobe"]["server"]:
+            self.db.execute("INSERT OR IGNORE INTO instanzprobe(server) VALUES(?)", (server,))
+        for konto in inhalt["konten"]:
             self.db.execute("INSERT OR IGNORE INTO konten(schluessel,server,kennung,gruppen) VALUES(?,?,?,?)",
                             (konto["schluessel"], konto["server"], konto["kennung"], " ".join(konto["gruppen"])))
         self.db.commit()
@@ -620,37 +687,41 @@ class Sammler:
     def eintraege(self, s, z):
         """Alle neuen Einträge eines Kontos, Antworten und Boosts eingeschlossen."""
         erster = self.start if self.phase == "erhebung" else jetzt() - timedelta(days=1)
-        neuester, letzte, n = None, None, 0
+        kern = "kern" in z["gruppen"].split()
+        neuester, letzte, eigene, n = None, None, [], 0
         for _ in range(100):
             a = s.hole(f"/api/v1/accounts/{quote(z['kennung'])}/statuses?limit=40"
                        + (f"&since_id={quote(z['letzter'])}" if z["letzter"] else "")
                        + (f"&max_id={quote(letzte)}" if letzte else ""))
             if a.status != 200 or not isinstance(a.daten, list):
-                return None, 0, f"Status {a.status}"
+                return None, 0, [], f"Status {a.status}"
             n += len(a.daten)
+            if kern:
+                eigene += [schlank(b) for b in a.daten if not b.get("reblog")]
             if a.daten and neuester is None:
                 neuester = a.daten[0]["id"]
             if len(a.daten) < 40 or (not z["letzter"] and lies_zeit(a.daten[-1]["created_at"]) < erster):
-                return neuester, n, "da"
+                return neuester, n, eigene, "da"
             letzte = a.daten[-1]["id"]
-        return neuester, n, "da, gekürzt"
+        return neuester, n, eigene, "da, gekürzt"
 
     def panel(self, faellig):
         with self.lauf("panel") as (roh, angaben):
             arbeit = collections.defaultdict(list)
             for z in faellig:
                 arbeit[z["server"]].append(z)
-            tag, zaehler, eintraege, ausfaelle = self.tag(), collections.Counter(), 0, []
+            tag, zaehler, eintraege, neu, ausfaelle = self.tag(), collections.Counter(), 0, 0, []
             for name, fertig, weg in self.je_server(arbeit, self.eintraege, roh):
-                for z, (neuester, n, status) in fertig:
+                for z, (neuester, n, eigene, status) in fertig:
                     zaehler[status] += 1
                     eintraege += n
+                    neu += sum(self.merke_vor(b, self.k["nachmessung"]["tage"][-1:], "kern") for b in eigene)
                     self.db.execute("UPDATE konten SET letzter=coalesce(?,letzter), tag=?, status=? WHERE schluessel=?",
                                     (neuester, tag, status, z["schluessel"]))
                 if weg and weg != "beendet":
                     ausfaelle.append((name, weg))
             self.vertage("konten", ausfaelle)
-            angaben.update({"fällig": len(faellig), "Einträge": eintraege, **zaehler})
+            angaben.update({"fällig": len(faellig), "Einträge": eintraege, "zur Nachmessung": neu, **zaehler})
             if ausfaelle:
                 angaben["Server ohne Antwort"] = len(ausfaelle)
 
@@ -674,14 +745,80 @@ class Sammler:
             self.vertage("konten", ausfaelle)
             angaben.update({"fällig": len(faellig), **zaehler})
 
+    def folgelisten(self, faellig):
+        """Wem die Konten des Kerns folgen und wer ihnen folgt, soweit sie es öffentlich zeigen."""
+        def lies(s, z):
+            return [self.seitenweise(s, f"/api/v1/accounts/{quote(z['kennung'])}/{was}?limit=80", self.k["panel"]["folgeseiten"])
+                    for was in ("following", "followers")][0]
+        with self.lauf("folgelisten") as (roh, angaben):
+            arbeit = collections.defaultdict(list)
+            for z in faellig:
+                arbeit[z["server"]].append(z)
+            monat, zaehler, ausfaelle = self.monat(), collections.Counter(), []
+            for name, fertig, weg in self.je_server(arbeit, lies, roh):
+                for z, status in fertig:
+                    zaehler[f"Status {status}"] += 1
+                    self.db.execute("UPDATE konten SET monat=? WHERE schluessel=?", (monat, z["schluessel"]))
+                if weg and weg != "beendet":
+                    ausfaelle.append((name, weg))
+            self.vertage("konten", ausfaelle)
+            angaben.update({"fällig": len(faellig), **zaehler})
+
+    def nodeinfo(self, s, z):
+        """Software und Nutzungszahlen eines beliebigen Fediverse-Servers. Ausfälle sind hier ein Befund."""
+        s.versuche = 1
+        a = s.hole("/.well-known/nodeinfo")
+        verweise = a.daten.get("links") if isinstance(a.daten, dict) else None
+        ziele = [v["href"] for v in verweise or [] if isinstance(v, dict) and "nodeinfo" in str(v.get("rel")) and v.get("href")]
+        if not ziele:
+            return f"keine Angaben (Status {a.status})"
+        u = urlsplit(ziele[-1])
+        name = (u.hostname or "").lower()
+        if u.scheme != "https" or not server_gueltig(name) or name in self.ausnahmen:
+            return "keine brauchbare Adresse"
+        t = s
+        if name != s.name:
+            t = Server(name, self.k["abruf"])
+            t.roh, t.versuche = s.roh, 1
+        try:
+            a = t.hole(u.path + (f"?{u.query}" if u.query else ""))
+        finally:
+            if t is not s:
+                t.zu()
+        return "da" if a.status == 200 and isinstance(a.daten, dict) and a.daten.get("software") else f"keine Angaben (Status {a.status})"
+
+    def probe_instanzen(self, faellig):
+        with self.lauf("instanzprobe") as (roh, angaben):
+            woche, zaehler, weg_ = self.woche(), collections.Counter(), []
+            for name, fertig, weg in self.je_server({z["server"]: [z] for z in faellig}, self.nodeinfo, roh):
+                if weg == "beendet" or not (fertig or weg):
+                    continue
+                z = next(z for z in faellig if z["server"] == name) if not fertig else fertig[0][0]
+                status = fertig[0][1] if fertig else weg
+                if status == "da":
+                    self.db.execute("UPDATE instanzprobe SET woche=?, versuche=0, status=?, zuletzt_da=? WHERE server=?",
+                                    (woche, status, iso(jetzt()), name))
+                else:
+                    weg_.append((z, status))
+                zaehler["da" if status == "da" else "nicht da"] += 1
+            # Drei Versuche an verschiedenen Tagen, dann gilt der Server in dieser Woche als nicht erreichbar.
+            for z, status in weg_ if weg_ and self.netz_da() else ():
+                fertig = z["versuche"] >= 2
+                self.db.execute("UPDATE instanzprobe SET versuche=?, wieder=?, status=?, woche=? WHERE server=?",
+                                (0 if fertig else z["versuche"] + 1, time.time() + 86400, status[:200],
+                                 woche if fertig else z["woche"], z["server"]))
+            angaben.update({"fällig": len(faellig), **zaehler})
+
     def instanzen(self, faellig):
         wege = ("/api/v2/instance", "/api/v1/instance", "/api/v1/instance/activity",
-                "/api/v1/instance/extended_description", "/api/v1/instance/terms_of_service")
+                "/api/v1/instance/extended_description", "/api/v1/instance/terms_of_service",
+                "/api/v1/instance/domain_blocks", "/robots.txt")
         with self.lauf("instanzen") as (roh, angaben):
             woche, ausfaelle, gut = self.woche(), [], 0
-            for name, fertig, weg in self.je_server({z["server"]: wege for z in faellig},
+            arbeit = {z["server"]: wege + (("/api/v1/instance/peers",) if z["server"] == self.heim else ()) for z in faellig}
+            for name, fertig, weg in self.je_server(arbeit,
                                                     lambda s, pfad: s.hole(pfad).status, roh):
-                if len(fertig) == len(wege):
+                if len(fertig) == len(arbeit[name]):
                     gut += 1
                     self.db.execute("UPDATE instanzen SET woche=?, status=? WHERE server=?",
                                     (woche, f"Status {fertig[0][1]}", name))
@@ -698,13 +835,18 @@ class Sammler:
         if self.phase == "erhebung" and not hat_panel:
             print("ACHTUNG: Es gibt noch kein Panel, bitte data-collector auslosen ausführen", flush=True)
         self.schluss = time.monotonic() + self.k["abruf"]["laufzeit_minuten"] * 60
-        aufgaben = ((self.messungen_faellig, self.nachmessung), (lambda: self.konten_faellig("tag"), self.panel),
-                    (lambda: self.konten_faellig("woche"), self.profile), (self.instanzen_faellig, self.instanzen))
+        aufgaben = ((self.messungen_faellig, self.nachmessung), (self.schlagworte_faellig, self.schlagworte),
+                    (lambda: self.konten_faellig("tag"), self.panel), (lambda: self.konten_faellig("woche"), self.profile),
+                    (lambda: self.konten_faellig("monat"), self.folgelisten), (self.instanzen_faellig, self.instanzen),
+                    (self.instanzprobe_faellig, self.probe_instanzen))
+        ganz, anteil = self.schluss, self.k["abruf"]["laufzeit_minuten"] * 60 * 0.4
         geprueft = False
         try:
             for suche, tue in ((self.strom_faellig, self.strom), *aufgaben):
-                if ABBRUCH.is_set() or time.monotonic() > self.schluss:
+                if ABBRUCH.is_set() or time.monotonic() > ganz:
                     break
+                # Keine Aufgabe darf den anderen die ganze Laufzeit nehmen.
+                self.schluss = min(ganz, time.monotonic() + anteil)
                 faellig = suche()
                 if not faellig:
                     continue
@@ -755,8 +897,7 @@ class Sammler:
             k["sprache"] = min(k["sprachen"], key=lambda s: (-k["sprachen"][s], s)) if k["sprachen"] else ""
         return {n: k for n, k in alle.items() if server_gueltig(k["server"]) and k["server"] not in self.ausnahmen}
 
-    @staticmethod
-    def pruefe_konto(s, k):
+    def pruefe_konto(self, s, k):
         a = s.hole(f"/api/v1/accounts/lookup?acct={quote(k['name'])}")
         d = a.daten
         if a.status != 200 or not isinstance(d, dict) or not d.get("id"):
@@ -770,9 +911,52 @@ class Sammler:
         a = s.hole(f"/api/v1/accounts/{quote(str(d['id']))}/statuses?limit=1")
         if a.status != 200 or not isinstance(a.daten, list):
             return f"Einträge nicht lesbar (Status {a.status})"
+        return self.konto_eintrag(k, d)
+
+    @staticmethod
+    def konto_eintrag(k, d):
         return {"schluessel": k["schluessel"], "name": k["name"], "server": k["server"], "kennung": str(d["id"]),
                 "sprache": k["sprache"], "bot": bool(d.get("bot")), "follower": max(d.get("followers_count") or 0, 0),
                 "gruppen": []}
+
+    def finde_betreiber(self, geprueft, roh):
+        """Kontaktkonten der beteiligten Instanzen. Ergänzt geprueft und gibt die Schlüssel zurück."""
+        server = {self.heim, *self.k["strom"]["instanzen"], *(k["server"] for k in geprueft.values() if k["gruppen"])}
+        gefunden = []
+        for name, fertig, _ in self.je_server({n: ["/api/v2/instance"] for n in server}, lambda s, pfad: s.hole(pfad), roh):
+            a = fertig[0][1] if fertig else None
+            d = ((a.daten.get("contact") or {}).get("account") or {}) if a and isinstance(a.daten, dict) else {}
+            k = konto_kurz(d) if d.get("id") else None
+            if not k or k["server"] != name:
+                continue
+            eintrag = geprueft.setdefault(k["schluessel"], self.konto_eintrag({**k, "sprache": ""}, d))
+            eintrag["gruppen"].append("betreiber")
+            gefunden.append(k["schluessel"])
+        return gefunden
+
+    def lose_instanzen(self, alle, roh):
+        """Zieht Server aus allen, die die Heimatinstanz kennt. Aufgenommen wird, wer jetzt antwortet."""
+        p = self.k["panel"]
+        a = self.an(self.heim, roh).hole("/api/v1/instance/peers")
+        herkunft = f"Liste bekannter Server von {self.heim}"
+        rahmen = a.daten if a.status == 200 and isinstance(a.daten, list) else None
+        if not rahmen:
+            rahmen, herkunft = [k["server"] for k in alle.values()], "Server der Kandidaten"
+        rahmen = sorted({n.lower() for n in rahmen if isinstance(n, str) and server_gueltig(n.lower())} - self.ausnahmen)
+        reihe = sorted(rahmen, key=lambda n: hashlib.sha256(f"{p['startwert']}:{n}".encode()).hexdigest())
+        da, i, status = [], 0, {}
+        while len(da) < p["instanzprobe"] and i < len(reihe):
+            stapel = reihe[i:i + max(50, int((p["instanzprobe"] - len(da)) * 1.3))]
+            for name, fertig, weg in self.je_server({n: [None] for n in stapel}, self.nodeinfo, roh):
+                status[name] = fertig[0][1] if fertig else f"antwortet nicht ({weg})"
+            if ABBRUCH.is_set():
+                raise Hinweis("Auslosung beendet, es wurde kein Panel geschrieben")
+            self.pruefe_netz()
+            da += [n for n in stapel if status[n] == "da"]
+            i += len(stapel)
+            print(f"  Instanzen: {min(len(da), p['instanzprobe'])} von {p['instanzprobe']} nach {i} geprüften Servern", flush=True)
+        return {"herkunft": herkunft, "rahmen": len(rahmen), "geprueft": i, "server": sorted(da[:p["instanzprobe"]]),
+                "verworfen": {n: w for n, w in sorted(status.items()) if w != "da"}}
 
     def losen(self, ersetzen=False):
         ordner = self.wurzel / "panel"
@@ -820,13 +1004,23 @@ class Sammler:
                 for k in top:
                     k["gruppen"].append(f"top-{gruppe}")
                 angaben[f"Top {gruppe}"] = len(top)
+                # Zum Kern gehören die zuerst gelosten Konten, die kein Bot sind.
+                kern = [k for k in da[:p[gruppe]] if not k["bot"]][:p[f"kern_{gruppe}"]]
+                for k in kern:
+                    k["gruppen"].append("kern")
+                angaben[f"Kern {gruppe}"] = len(kern)
             angaben["verworfen"] = len(verworfen)
+            betreiber = self.finde_betreiber(geprueft, roh)
+            angaben["Betreiberkonten"] = len(betreiber)
+            probe = self.lose_instanzen(alle, roh)
+            angaben["Instanzprobe"] = len(probe["server"])
         ordner.mkdir(exist_ok=True)
         with gzip.open(ordner / "kandidatenliste.json.gz", "wt", encoding="utf-8") as f:
             f.write(text)
         ergebnis = {"zeit": iso(jetzt()), "startwert": p["startwert"], "programm": f"data-collector {VERSION}", "stand": STAND,
                     "kandidaten": {g: len(k) for g, k in gruppen.items()},
                     "kandidatenliste_sha256": hashlib.sha256(text.encode()).hexdigest(),
+                    "instanzprobe": probe,
                     "konten": sorted((k for k in geprueft.values() if k["gruppen"]), key=lambda k: k["schluessel"]),
                     "verworfen": dict(sorted(verworfen.items()))}
         neu = ziel.with_suffix(".neu")
@@ -834,6 +1028,7 @@ class Sammler:
         os.replace(neu, ziel)
         if ersetzen:
             self.db.execute("DELETE FROM konten")
+            self.db.execute("DELETE FROM instanzprobe")
             self.db.commit()
         print(f"Panel geschrieben: {len(ergebnis['konten'])} verschiedene Konten in {ziel}")
         for g in ("deutsch", "andere"):
@@ -861,8 +1056,12 @@ class Sammler:
             werte = self.db.execute("SELECT coalesce(ergebnis, CASE WHEN faellig<=? THEN 'fällig' ELSE 'noch nicht fällig' END) e,"
                                     " count(*) n FROM messungen WHERE tag=? GROUP BY 1 ORDER BY 2 DESC", (time.time(), tag))
             print(f"  nach {tag} {'Tag' if tag == 1 else 'Tagen'}: " + (", ".join(f"{z['e']} {z['n']}" for z in werte) or "noch nichts"))
+        n, heute = self.db.execute("SELECT count(*), coalesce(sum(tag=?),0) FROM schlagworte", (self.tag(),)).fetchone()
+        print(f"\nSchlagworte: {n} Abfragen am Tag, heute (UTC) erledigt: {heute}")
+        n, da = self.db.execute("SELECT count(*), coalesce(sum(status='da'),0) FROM instanzprobe").fetchone()
+        print(f"Instanzprobe: {n} Server, zuletzt erreichbar: {da}")
         n, heute = self.db.execute("SELECT count(*), coalesce(sum(tag=?),0) FROM konten", (self.tag(),)).fetchone()
-        print(f"\nPanel: {n} Konten, heute (UTC) gelesen: {heute}")
+        print(f"Panel: {n} Konten, heute (UTC) gelesen: {heute}")
         if not n and self.phase == "erhebung":
             mahnungen.append("Es gibt noch kein Panel")
         print("\nLetzte Läufe")
@@ -922,7 +1121,8 @@ def aus_altbestand(ordner, ausgabe):
     """Zieht die Konten aus JSON-Dateien der ersten Erhebung, als Kandidaten für die Auslosung."""
     gesehen, konten, dateien = set(), {}, 0
     for datei in sorted(Path(ordner).expanduser().rglob("*.json")):
-        if not re.match(r"(public_timeline|local_timeline|hashtag_posts)_", datei.name):
+        # Schlagwort-Dateien bleiben außen vor, sie würden die Auslosung thematisch verzerren.
+        if not re.match(r"(public_timeline|local_timeline)_", datei.name):
             continue
         try:
             inhalt = json.loads(datei.read_text(encoding="utf-8"))
