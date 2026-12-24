@@ -30,6 +30,7 @@ instanzen = [
   "chaos.social", "troet.cafe", "norden.social", "social.tchncs.de",
   "nrw.social", "social.cologne", "muenchen.social", "hessen.social",
   "mastodon.world", "mas.to", "piaille.fr", "masto.es",
+  "social.anoxinon.de",
 ]
 alle_stunden = 3
 ueberlappung_stunden = 1
@@ -56,6 +57,11 @@ kern_andere = 500
 folgeseiten = 25
 # So viele Server beliebiger Fediverse-Software werden ausgelost und wöchentlich auf ihr Fortbestehen geprüft.
 instanzprobe = 2000
+
+[faelle]
+# Vertiefte Fälle: alle Konten, die hier öffentlich schreiben oder im Verzeichnis stehen, werden täglich gelesen,
+# ihre Beiträge nachgemessen und ihre öffentlichen Folgelisten monatlich erhoben.
+instanzen = ["ifwo.eu"]
 
 [schlagworte]
 # Täglich gelesen, jeweils so weit zurück wie tief_stunden. Jede Instanz sieht nur, was bei ihr ankommt.

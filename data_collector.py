@@ -271,7 +271,7 @@ def schlank(b):
     """Nur was für den Zustand gebraucht wird, die ganze Antwort steht in der Rohdatei."""
     konto = b["account"]
     return {"uri": b["uri"], "url": b.get("url"), "created_at": b["created_at"], "language": b.get("language"),
-            "account": {n: konto.get(n) for n in ("url", "uri", "username", "followers_count", "bot")}}
+            "account": {n: konto.get(n) for n in ("id", "url", "uri", "username", "followers_count", "bot")}}
 
 
 def beitraege_in(wert):
@@ -318,6 +318,7 @@ class Sammler:
         self.basis = self.wurzel / self.phase
         self.heim = konfig["strom"]["heim"]
         self.ausnahmen = set(konfig["ausnahmen"]["nicht_abfragen"])
+        self.faelle = set(konfig["faelle"]["instanzen"])
         self.server = {}
         self.db = None
         self.schluss = float("inf")
@@ -465,7 +466,7 @@ class Sammler:
         if self.phase == "erhebung" and jetzt() >= self.ende:
             return []
         wert = {"tag": self.tag, "woche": self.woche, "monat": self.monat}[spalte]()
-        nur = " AND ' '||gruppen||' ' LIKE '% kern %'" if spalte == "monat" else ""
+        nur = " AND (' '||gruppen||' ' LIKE '% kern %' OR ' '||gruppen||' ' LIKE '% fall %')" if spalte == "monat" else ""
         return self.db.execute(f"SELECT * FROM konten WHERE {spalte}<>? AND wieder<=?{nur} ORDER BY schluessel",
                                (wert, time.time())).fetchall()
 
@@ -558,9 +559,22 @@ class Sammler:
         for b in beitraege:
             if self.phase == "probe":
                 self.merke_kandidat(b)
-            if name == self.heim:
-                neu += self.merke_vor(b, self.k["nachmessung"]["tage"], "strom")
+            konto = konto_kurz(b["account"])
+            eigenes = name in self.faelle and konto and konto["server"] == name
+            if eigenes:
+                self.trage_ein(konto["schluessel"], name, b["account"]["id"], ["fall"])
+            if name == self.heim or eigenes:
+                neu += self.merke_vor(b, self.k["nachmessung"]["tage"], "strom" if name == self.heim else "fall")
         return neu
+
+    def trage_ein(self, schluessel, server, kennung, gruppen):
+        """Nimmt ein Konto in die tägliche Abfrage auf oder ergänzt seine Gruppen."""
+        z = self.db.execute("SELECT gruppen FROM konten WHERE schluessel=?", (schluessel,)).fetchone()
+        if not z:
+            self.db.execute("INSERT INTO konten(schluessel,server,kennung,gruppen) VALUES(?,?,?,?)",
+                            (schluessel, server, str(kennung), " ".join(gruppen)))
+        elif fehlt := [g for g in gruppen if g not in z["gruppen"].split()]:
+            self.db.execute("UPDATE konten SET gruppen=? WHERE schluessel=?", (" ".join([z["gruppen"], *fehlt]), schluessel))
 
     def merke_vor(self, b, tage, quelle):
         """Merkt einen Beitrag zur Nachmessung vor. Mehrfach gefundene Beiträge werden einmal gemessen."""
@@ -679,15 +693,14 @@ class Sammler:
         for server in inhalt["instanzprobe"]["server"]:
             self.db.execute("INSERT OR IGNORE INTO instanzprobe(server) VALUES(?)", (server,))
         for konto in inhalt["konten"]:
-            self.db.execute("INSERT OR IGNORE INTO konten(schluessel,server,kennung,gruppen) VALUES(?,?,?,?)",
-                            (konto["schluessel"], konto["server"], konto["kennung"], " ".join(konto["gruppen"])))
+            self.trage_ein(konto["schluessel"], konto["server"], konto["kennung"], konto["gruppen"])
         self.db.commit()
         return True
 
     def eintraege(self, s, z):
         """Alle neuen Einträge eines Kontos, Antworten und Boosts eingeschlossen."""
         erster = self.start if self.phase == "erhebung" else jetzt() - timedelta(days=1)
-        kern = "kern" in z["gruppen"].split()
+        kern = {"kern", "fall"} & set(z["gruppen"].split())
         neuester, letzte, eigene, n = None, None, [], 0
         for _ in range(100):
             a = s.hole(f"/api/v1/accounts/{quote(z['kennung'])}/statuses?limit=40"
@@ -746,7 +759,7 @@ class Sammler:
             angaben.update({"fällig": len(faellig), **zaehler})
 
     def folgelisten(self, faellig):
-        """Wem die Konten des Kerns folgen und wer ihnen folgt, soweit sie es öffentlich zeigen."""
+        """Wem die Konten des Kerns und der Fälle folgen und wer ihnen folgt, soweit sie es öffentlich zeigen."""
         def lies(s, z):
             return [self.seitenweise(s, f"/api/v1/accounts/{quote(z['kennung'])}/{was}?limit=80", self.k["panel"]["folgeseiten"])
                     for was in ("following", "followers")][0]
@@ -809,6 +822,17 @@ class Sammler:
                                  woche if fertig else z["woche"], z["server"]))
             angaben.update({"fällig": len(faellig), **zaehler})
 
+    @staticmethod
+    def verzeichnis(s):
+        """Öffentliches Profilverzeichnis einer Instanz. Findet auch Konten, die nur antworten oder boosten."""
+        konten = []
+        for seite in range(100):
+            a = s.hole(f"/api/v1/directory?local=true&order=new&limit=80&offset={seite * 80}")
+            if a.status != 200 or not isinstance(a.daten, list) or not a.daten:
+                break
+            konten += [{n: k.get(n) for n in ("id", "url", "uri", "username", "followers_count", "bot")} for k in a.daten]
+        return konten
+
     def instanzen(self, faellig):
         wege = ("/api/v2/instance", "/api/v1/instance", "/api/v1/instance/activity",
                 "/api/v1/instance/extended_description", "/api/v1/instance/terms_of_service",
@@ -816,16 +840,25 @@ class Sammler:
         with self.lauf("instanzen") as (roh, angaben):
             woche, ausfaelle, gut = self.woche(), [], 0
             arbeit = {z["server"]: wege + (("/api/v1/instance/peers",) if z["server"] == self.heim else ()) for z in faellig}
+            for name in self.faelle & set(arbeit):
+                arbeit[name] += ("Verzeichnis",)
+            neu = self.db.execute("SELECT count(*) FROM konten").fetchone()[0]
             for name, fertig, weg in self.je_server(arbeit,
-                                                    lambda s, pfad: s.hole(pfad).status, roh):
+                                                    lambda s, pfad: self.verzeichnis(s) if pfad == "Verzeichnis"
+                                                    else s.hole(pfad).status, roh):
                 if len(fertig) == len(arbeit[name]):
                     gut += 1
+                    for k in fertig[-1][1] if fertig[-1][0] == "Verzeichnis" else ():
+                        konto = konto_kurz(k)
+                        if konto and konto["server"] == name:
+                            self.trage_ein(konto["schluessel"], name, k["id"], ["fall"])
                     self.db.execute("UPDATE instanzen SET woche=?, status=? WHERE server=?",
                                     (woche, f"Status {fertig[0][1]}", name))
                 elif weg and weg != "beendet":
                     ausfaelle.append((name, weg))
             self.vertage("instanzen", ausfaelle)
-            angaben.update({"fällig": len(faellig), "abgefragt": gut})
+            angaben.update({"fällig": len(faellig), "abgefragt": gut,
+                            "neue Konten": self.db.execute("SELECT count(*) FROM konten").fetchone()[0] - neu})
 
     # ---- Ein Durchgang
 
@@ -1027,7 +1060,8 @@ class Sammler:
         neu.write_text(json.dumps(ergebnis, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(neu, ziel)
         if ersetzen:
-            self.db.execute("DELETE FROM konten")
+            self.db.execute("DELETE FROM konten WHERE ' '||gruppen||' ' NOT LIKE '% fall %'")
+            self.db.execute("UPDATE konten SET gruppen='fall'")
             self.db.execute("DELETE FROM instanzprobe")
             self.db.commit()
         print(f"Panel geschrieben: {len(ergebnis['konten'])} verschiedene Konten in {ziel}")
@@ -1061,8 +1095,10 @@ class Sammler:
         n, da = self.db.execute("SELECT count(*), coalesce(sum(status='da'),0) FROM instanzprobe").fetchone()
         print(f"Instanzprobe: {n} Server, zuletzt erreichbar: {da}")
         n, heute = self.db.execute("SELECT count(*), coalesce(sum(tag=?),0) FROM konten", (self.tag(),)).fetchone()
-        print(f"Panel: {n} Konten, heute (UTC) gelesen: {heute}")
-        if not n and self.phase == "erhebung":
+        print(f"Konten: {n} in täglicher Abfrage, heute (UTC) gelesen: {heute}")
+        for z in self.db.execute("SELECT server, count(*) n FROM konten WHERE ' '||gruppen||' ' LIKE '% fall %' GROUP BY 1"):
+            print(f"  davon Fall {z['server']}: {z['n']}")
+        if not (self.wurzel / "panel" / "panel.json").exists() and self.phase == "erhebung":
             mahnungen.append("Es gibt noch kein Panel")
         print("\nLetzte Läufe")
         for z in self.db.execute("SELECT * FROM laeufe WHERE id IN (SELECT max(id) FROM laeufe GROUP BY art) ORDER BY id"):

@@ -22,13 +22,15 @@ Instanzen, die Archivierung oder Forschung ausdrücklich untersagen, werden nich
 
 ## Was erhoben wird
 
-**Zeitleisten.** Alle drei Stunden die öffentliche Zeitleiste einer Heimatinstanz und die lokalen Zeitleisten von zwölf weiteren Instanzen. Einmal am Tag wird die Zeitleiste der Heimatinstanz 48 Stunden zurückgelesen, weil Mastodon verspätet eingetroffene Beiträge nach ihrem Erstellungsdatum einsortiert. Öffentliche Zeitleisten enthalten keine Boosts und keine Antworten an andere Konten.
+**Zeitleisten.** Alle drei Stunden die öffentliche Zeitleiste einer Heimatinstanz und die lokalen Zeitleisten von dreizehn weiteren Instanzen. Einmal am Tag wird die Zeitleiste der Heimatinstanz 48 Stunden zurückgelesen, weil Mastodon verspätet eingetroffene Beiträge nach ihrem Erstellungsdatum einsortiert. Öffentliche Zeitleisten enthalten keine Boosts und keine Antworten an andere Konten.
 
 **Nachmessung.** Jeder Beitrag aus der Zeitleiste der Heimatinstanz wird nach einem und nach sieben Tagen dort abgefragt, wo er geschrieben wurde. Erst dort stehen verlässliche Zahlen zu Favoriten, Boosts und Antworten. Dazu kommen die sichtbaren Konten hinter Boosts und Favoriten und der Gesprächsverlauf. Das geht nur bei Servern, die ihre Beiträge wie Mastodon adressieren. Alle übrigen werden mit Grund vermerkt.
 
 **Panel.** 5.000 ausgeloste Konten, je zur Hälfte deutschsprachig und anderssprachig, und je 100 Konten mit den meisten Followern. Dazu die Kontaktkonten der beteiligten Instanzen. Gelesen werden täglich alle neuen Einträge samt Antworten und Boosts, wöchentlich das Profil.
 
 **Kern.** Die ersten 1.000 gelosten Konten ohne Bots. Bei ihnen werden auch die eigenen Beiträge nach sieben Tagen nachgemessen und monatlich die öffentlichen Folgelisten gelesen. Damit lässt sich verfolgen, wer wem antwortet, wer erwidert und ob sich beide vorher kannten.
+
+**Vertiefte Fälle.** Für einzelne Instanzen werden alle Konten gelesen, die dort öffentlich schreiben oder im öffentlichen Verzeichnis stehen, so wie sonst nur der Kern. Damit lässt sich eine Gemeinschaft als Ganzes betrachten. Derzeit gilt das für ifwo.eu, die der Autor selbst betreibt. Veröffentlicht werden dazu nur zusammengefasste Zahlen.
 
 **Schlagworte.** Täglich die Beiträge zu Schlagworten aus vier Bereichen: Arbeit, Wirtschaft, Infrastruktur und Gabe. Sie ergänzen den Volltext der übrigen Beiträge und gehen nicht in die Auslosung ein.
 
