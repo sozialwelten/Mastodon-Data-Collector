@@ -634,6 +634,9 @@ class Sammler:
         elif server in self.ausnahmen:
             grund = "ausgenommen"
         for i, tag in enumerate(tage):
+            # Beim ersten Lesen in den Probetagen stehen auch Wochen alte Beiträge da. Längst überfällige Messungen entfallen.
+            if self.phase == "probe" and erstellt + tag * 86400 < time.time() - 86400:
+                continue
             ergebnis = grund
             # Kommt ein Beitrag so spät, dass schon die nächste Messung ansteht, entfällt diese.
             if not grund and i + 1 < len(tage) and time.time() > erstellt + (tage[i + 1] - 1) * 86400:
