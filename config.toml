@@ -80,6 +80,12 @@ wirtschaft = ["wirtschaftskrise", "rezession", "inflation", "insolvenz", "armut"
 infrastruktur = ["mastoadmin", "fediadmin", "fediblock", "mastodonadmin", "serverkosten", "selfhosting", "instanz"]
 gabe = ["followerpower", "fedihilfe", "fedihelp", "neuhier", "introduction", "vorstellung", "spenden", "crowdfunding", "mutualaid"]
 
+[wache]
+# Bekommt eine Direktnachricht, wenn die Erhebung stockt. Ohne eingerichtete Wache bleibt der Abschnitt ohne Wirkung.
+an = "@sozialwelten"
+# Nach so vielen Stunden ohne Lebenszeichen verschickt die Instanz den Alarm von selbst.
+frist_stunden = 3
+
 [ausnahmen]
 # Diese Instanzen werden nicht direkt abgefragt.
 # theforkiverse.com schließt am 31.12.2026.

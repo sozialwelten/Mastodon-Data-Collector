@@ -1,17 +1,59 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Richtet den Befehl data-collector samt Manpage ein, mit --zeitplan auch den Dauerbetrieb über systemd.
+# --wache DATEI richtet stattdessen den Alarm ein. Die Datei enthält MASTODON_INSTANCE und MASTODON_TOKEN.
 set -euo pipefail
 hier=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 ziel=~/bin; [ -d "$ziel" ] || ziel=~/.local/bin
 mkdir -p "$ziel" ~/.local/share/man/man1
 ln -sfn "$hier/data_collector.py" "$ziel/data-collector"
+ln -sfn "$hier/wache.py" "$ziel/data-collector-wache"
 ln -sfn "$hier/man/data-collector.1" ~/.local/share/man/man1/data-collector.1
-echo "Befehl eingerichtet: $ziel/data-collector"
+ln -sfn "$hier/man/data-collector-wache.1" ~/.local/share/man/man1/data-collector-wache.1
+echo "Befehle eingerichtet: $ziel/data-collector, $ziel/data-collector-wache"
 command -v age >/dev/null || echo "Es fehlt noch das Programm age: sudo apt install age"
-[ "${1:-}" = --zeitplan ] || exit 0
+[ "${1:-}" = --zeitplan ] || [ "${1:-}" = --wache ] || exit 0
 
 daten=$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["erhebung"]["daten"])' "$hier/config.toml")
+if [ "$1" = --wache ]; then
+zugang=$(readlink -e "${2:?Es fehlt die Datei mit dem Zugang}") || { echo "Datei nicht gefunden: $2"; exit 1; }
+sudo tee /etc/systemd/system/data-collector-wache@.service >/dev/null <<UNIT
+[Unit]
+Description=Wache des Mastodon Data Collector, %i
+RequiresMountsFor=$daten
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=$(id -un)
+EnvironmentFile=$zugang
+ExecStart=/usr/bin/python3 "$hier/wache.py" %i
+TimeoutStartSec=300
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=$daten
+UNIT
+sudo tee /etc/systemd/system/data-collector-wache.timer >/dev/null <<UNIT
+[Unit]
+Description=Wache des Mastodon Data Collector alle zehn Minuten
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:5/10
+AccuracySec=10s
+Unit=data-collector-wache@runde.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl enable --now data-collector-wache.timer
+systemctl list-timers data-collector-wache.timer --no-pager | sed -n 1,2p
+exit 0
+fi
 sudo tee /etc/systemd/system/data-collector.service >/dev/null <<UNIT
 [Unit]
 Description=Mastodon Data Collector, ein Lauf

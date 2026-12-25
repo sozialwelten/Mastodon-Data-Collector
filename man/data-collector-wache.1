@@ -1,0 +1,43 @@
+.TH DATA-COLLECTOR-WACHE 1 "2026-12-25" "2.0" "Mastodon Data Collector"
+.SH NAME
+data-collector-wache \- meldet per Direktnachricht, wenn die Erhebung stockt
+.SH ÜBERSICHT
+.B data-collector-wache
+[\fB\-\-config\fR \fIDATEI\fR]
+[\fB\-\-daten\fR \fIORDNER\fR]
+[\fIBEFEHL\fR]
+.SH BESCHREIBUNG
+Auf einer Mastodon-Instanz liegt eine geplante Direktnachricht bereit. Jede Runde schiebt sie weiter hinaus. Fällt der Rechner oder sein Netz aus, verschickt die Instanz sie nach Ablauf der Frist von selbst. Störungen, die der Rechner selbst bemerkt, meldet er sofort und jede nur einmal. Sonntags ab 18 Uhr kommt eine Übersicht der Woche.
+.PP
+Im Dauerbetrieb startet systemd alle zehn Minuten eine Runde. Scheitert eine Runde vor dem Verschieben, kommt nach Ablauf der Frist ebenfalls der Alarm.
+.SH BEFEHLE
+.TP
+.B runde
+Prüft die Erhebung, verschickt Meldungen und verschiebt den Alarm. Gilt auch ohne Angabe eines Befehls.
+.TP
+.B probealarm
+Plant eine Nachricht in sieben Minuten, die niemand verschiebt.
+.TP
+.B stand
+Zeigt, für wann der Alarm bereitliegt und welche Störungen offen sind. Braucht keinen Zugang.
+.SH UMGEBUNG
+.TP
+.B MASTODON_INSTANCE
+Adresse der Instanz, etwa https://example.social.
+.TP
+.B MASTODON_TOKEN
+Zugang des Kontos, das die Nachrichten schreibt. Das Recht \fIwrite:statuses\fR genügt.
+.SH DATEIEN
+.TP
+.I config.toml
+Empfangendes Konto und Frist unter \fI[wache]\fR.
+.TP
+.I wache.json
+Stand der Wache im Datenordner.
+.SH RÜCKGABEWERT
+0, wenn alles geklappt hat, sonst 1. Bei
+.B stand
+auch 1, wenn der Alarm länger als 30 Minuten nicht verschoben wurde.
+.SH SIEHE AUCH
+.BR data-collector (1),
+.BR systemctl (1)

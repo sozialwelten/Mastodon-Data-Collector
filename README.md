@@ -54,6 +54,7 @@ erhebung/     Abrufe ab dem Start
   zustand.sqlite
 panel/        Kandidaten und Ergebnis der Auslosung
 empfaenger.txt
+wache.json    Stand der Wache
 ```
 
 Rohdaten werden schon beim Schreiben verschlüsselt. Auf dem Rechner, der erhebt, liegt dafür nur der öffentliche Schlüssel. Lesen lassen sie sich allein mit dem privaten Schlüssel, der an einen anderen Ort gehört. Fehlt der öffentliche Schlüssel, wird nichts erhoben. `zustand.sqlite` und `panel/` bleiben unverschlüsselt, weil jeder Lauf sie braucht. Sie enthalten Kontonamen und Adressen von Beiträgen, aber keine Beitragstexte.
@@ -70,11 +71,20 @@ Ein Lauf erledigt, was fällig ist. Fällt das Netz oder der Rechner aus, liest 
 
 An jeden Server geht höchstens eine Anfrage gleichzeitig, mit mindestens 1,1 Sekunden Abstand, bei Abrufen mit Seitenangabe 3,1 Sekunden. Sperrzeiten der Server werden eingehalten.
 
+## Alarm
+
+Ein ausgefallener Rechner kann seinen Ausfall nicht melden. `wache.py` nutzt dafür die geplanten Beiträge von Mastodon: Auf einer Instanz liegt eine Direktnachricht bereit, die in drei Stunden verschickt würde. Alle zehn Minuten schiebt die Wache sie weiter hinaus. Bleibt das aus, verschickt die Instanz die Nachricht von selbst. Einen weiteren Dienst braucht es nicht.
+
+Bemerkt der Rechner selbst eine Störung, meldet er sie sofort, etwa eine nicht erreichbare Instanz, abgebrochene Läufe, einen Rückstand oder knappen Speicherplatz. Jede Störung wird einmal gemeldet und noch einmal, wenn sie behoben ist. Sonntagabends kommt eine Übersicht der Woche.
+
+Die Wache ist vom Erheben getrennt. Nur sie meldet sich bei einer Instanz an, mit einem Zugang, der allein schreiben darf (`write:statuses`). Wer die Nachrichten bekommt, steht unter `[wache]` in `config.toml`.
+
 ## Einrichten
 
 ```bash
-./einrichten               # Befehl data-collector und Manpage
-./einrichten --zeitplan    # dazu ein Lauf alle zehn Minuten über systemd
+./einrichten                  # Befehle und Manpages
+./einrichten --zeitplan       # dazu ein Lauf alle zehn Minuten über systemd
+./einrichten --wache DATEI    # dazu der Alarm, DATEI enthält MASTODON_INSTANCE und MASTODON_TOKEN
 ```
 
 Datenordner, Zeitraum und Instanzen stehen in `config.toml`.
@@ -98,9 +108,10 @@ data-collector pruefen ORDNER            # vergleicht Prüfsummen, liest unversc
 data-collector pruefen ORDNER --schluessel privat.txt    # liest auch verschlüsselte
 data-collector altbestand ORDNER DATEI   # Kandidaten aus der ersten Erhebung
 data-collector --daten ORDNER lauf       # Ausprobieren in einem anderen Ordner
+data-collector-wache stand               # ob ein Alarm bereitliegt und was gerade stört
 ```
 
-Näheres in `man data-collector`.
+Näheres in `man data-collector` und `man data-collector-wache`.
 
 ## Lizenz
 

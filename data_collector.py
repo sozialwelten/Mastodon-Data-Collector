@@ -1117,8 +1117,33 @@ class Sammler:
 
     # ---- Übersicht
 
+    def maengel(self):
+        """Was Aufmerksamkeit braucht. Die Texte enthalten keine wechselnden Zahlen, die Wache vergleicht sie."""
+        nun, liste = jetzt(), []
+        stand = {z["server"]: z["bis"] for z in self.db.execute("SELECT server, bis FROM strom")}
+        for n in [self.heim, *self.k["strom"]["instanzen"]]:
+            if n not in stand:
+                liste.append(f"{n} noch nie gelesen")
+            elif not stand[n] or nun - lies_zeit(stand[n]) > timedelta(hours=12):
+                liste.append(f"{n} seit mehr als 12 Stunden nicht gelesen")
+        if self.phase == "erhebung" and not (self.wurzel / "panel" / "panel.json").exists():
+            liste.append("Es gibt noch kein Panel")
+        letzte = [z[0] for z in self.db.execute("SELECT ergebnis FROM laeufe ORDER BY id DESC LIMIT 3")]
+        if len(letzte) == 3 and "fertig" not in letzte:
+            liste.append("Die letzten drei Läufe sind abgebrochen")
+        n = self.db.execute("SELECT count(*) FROM messungen WHERE ergebnis IS NULL AND faellig<?", (time.time() - 86400,)).fetchone()[0]
+        if n > 1000:
+            liste.append("Die Nachmessung ist mehr als einen Tag im Rückstand")
+        gestern = f"{nun - timedelta(days=1):%Y-%m-%d}"
+        n, alle = self.db.execute("SELECT coalesce(sum(tag<>'' AND tag<? AND status LIKE 'da%'),0), count(*) FROM konten", (gestern,)).fetchone()
+        if n > alle / 20:
+            liste.append("Die täglichen Konten sind mehr als einen Tag im Rückstand")
+        if shutil.disk_usage(self.wurzel).free / 1e9 < 4 * self.k["erhebung"]["mindestens_frei_gb"]:
+            liste.append("Der Speicherplatz wird knapp")
+        return liste
+
     def zeige_stand(self):
-        nun, mahnungen = jetzt(), []
+        nun = jetzt()
         alter = lambda t: f"vor {(nun - lies_zeit(t)).total_seconds() / 3600:.1f} Std." if t else "nie"
         print(f"Phase: {self.phase} (Erhebung {self.start:%d.%m.%Y} bis {self.ende:%d.%m.%Y}), Daten in {self.basis}")
         dateien = [d for e in ("gz", "gz.age") for d in self.basis.glob(f"rohdaten/*/*.{e}")]
@@ -1128,10 +1153,6 @@ class Sammler:
         print("\nZeitleisten")
         for z in self.db.execute("SELECT * FROM strom ORDER BY server<>?, server", (self.heim,)):
             print(f"  {z['server']:22}{alter(z['bis']):>16}  {z['meldung'] or ''}")
-            if not z["bis"] or nun - lies_zeit(z["bis"]) > timedelta(hours=12):
-                mahnungen.append(f"{z['server']} seit mehr als 12 Stunden nicht gelesen")
-        da = {z[0] for z in self.db.execute("SELECT server FROM strom")}
-        mahnungen += [f"{n} noch nie gelesen" for n in [self.heim, *self.k["strom"]["instanzen"]] if n not in da]
         print("\nNachmessung")
         for tag in self.k["nachmessung"]["tage"]:
             werte = self.db.execute("SELECT coalesce(ergebnis, CASE WHEN faellig<=? THEN 'fällig' ELSE 'noch nicht fällig' END) e,"
@@ -1145,8 +1166,6 @@ class Sammler:
         print(f"Konten: {n} in täglicher Abfrage, heute (UTC) gelesen: {heute}")
         for z in self.db.execute("SELECT server, count(*) n FROM konten WHERE ' '||gruppen||' ' LIKE '% fall %' GROUP BY 1"):
             print(f"  davon Fall {z['server']}: {z['n']}")
-        if not (self.wurzel / "panel" / "panel.json").exists() and self.phase == "erhebung":
-            mahnungen.append("Es gibt noch kein Panel")
         print("\nLetzte Läufe")
         for z in self.db.execute("SELECT * FROM laeufe WHERE id IN (SELECT max(id) FROM laeufe GROUP BY art) ORDER BY id"):
             print(f"  {z['art']:12}{alter(z['beginn']):>16}  {z['anfragen']} Anfragen, {(z['empfangen'] or 0) / 1e6:.1f} MB, {z['ergebnis']}")
@@ -1158,6 +1177,7 @@ class Sammler:
               f"{(summe[3] or 0) / 1e6:.0f} MB empfangen, {summe[4] or 0} Läufe abgebrochen")
         for z in self.db.execute("SELECT * FROM ohne_netz ORDER BY beginn DESC LIMIT 5"):
             print(f"Ohne Netz: {z['beginn']} bis {'jetzt' if z['offen'] else z['ende']}")
+        mahnungen = self.maengel()
         print("\n" + ("\n".join(f"ACHTUNG: {m}" for m in mahnungen) or "Alles auf dem Laufenden"))
         return bool(mahnungen)
 
