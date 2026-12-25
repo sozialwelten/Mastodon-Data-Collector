@@ -28,7 +28,7 @@ Instanzen, die Archivierung oder Forschung ausdrücklich untersagen, werden nich
 
 **Panel.** 5.000 ausgeloste Konten, je zur Hälfte deutschsprachig und anderssprachig, und je 100 Konten mit den meisten Followern. Dazu die Kontaktkonten der beteiligten Instanzen. Gelesen werden täglich alle neuen Einträge samt Antworten und Boosts, wöchentlich das Profil.
 
-**Kern.** Die ersten 1.000 gelosten Konten ohne Bots. Bei ihnen werden auch die eigenen Beiträge nach sieben Tagen nachgemessen und monatlich die öffentlichen Folgelisten gelesen. Damit lässt sich verfolgen, wer wem antwortet, wer erwidert und ob sich beide vorher kannten.
+**Kern.** Die ersten 1.000 gelosten Konten ohne Bots. Bei ihnen werden auch die eigenen Beiträge nach einem und nach sieben Tagen nachgemessen und monatlich die öffentlichen Folgelisten gelesen. Damit lässt sich verfolgen, wer wem antwortet, wer erwidert und ob sich beide vorher kannten.
 
 **Vertiefte Fälle.** Für einzelne Instanzen werden alle Konten gelesen, die dort öffentlich schreiben oder im öffentlichen Verzeichnis stehen, so wie sonst nur der Kern. Damit lässt sich eine Gemeinschaft als Ganzes betrachten. Derzeit gilt das für ifwo.eu, die der Autor selbst betreibt, und für social.anoxinon.de, bei deren Trägerverein er im Vorstand ist. Veröffentlicht werden dazu nur zusammengefasste Zahlen.
 

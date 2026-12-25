@@ -774,7 +774,7 @@ class Sammler:
                 for z, (neuester, n, eigene, status) in fertig:
                     zaehler[status] += 1
                     eintraege += n
-                    neu += sum(self.merke_vor(b, self.k["nachmessung"]["tage"][-1:], "kern") for b in eigene)
+                    neu += sum(self.merke_vor(b, self.k["nachmessung"]["tage"], "kern") for b in eigene)
                     self.db.execute("UPDATE konten SET letzter=coalesce(?,letzter), tag=?, status=? WHERE schluessel=?",
                                     (neuester, tag, status, z["schluessel"]))
                 if weg and weg != "beendet":

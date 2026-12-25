@@ -44,6 +44,8 @@ tief_stunden = 48
 
 [nachmessung]
 # Alter der Beiträge in Tagen, in dem sie bei ihrer Heimatinstanz nachgemessen werden.
+# Mastodon nennt für Favoriten keinen Zeitpunkt, er lässt sich nur zwischen zwei Messungen eingrenzen.
+# Beiträge, die nur über Schlagworte gefunden wurden, werden nur zum letzten Zeitpunkt gemessen.
 tage = [1, 7]
 # Höchstens so viele Seiten zu je 80 Konten bei Boosts und Favoriten.
 seiten = 5
