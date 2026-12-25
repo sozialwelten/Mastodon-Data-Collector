@@ -18,7 +18,7 @@ Mehr dazu in öffentlichen Vorträgen:
 
 Abgefragt wird nur, was ohne Anmeldung öffentlich ist. Die Rohdaten werden nicht veröffentlicht. Auswertungen erscheinen ohne Kontonamen und ohne wörtliche Zitate, über die sich Personen finden lassen. Training von Sprachmodellen und kommerzielle Nutzung sind ausgeschlossen.
 
-Instanzen, die Archivierung oder Forschung ausdrücklich untersagen, werden nicht direkt abgefragt. Sie stehen unter `[ausnahmen]` in `config.toml`. Wer eine Instanz betreibt und dort ebenfalls stehen möchte, kann ein Issue eröffnen oder sich per Mail an sozialwelten@ifwo.eu melden.
+Instanzen, die Archivierung oder Forschung ausdrücklich untersagen, werden nicht direkt abgefragt. Sie stehen unter `[ausnahmen]` in `config.toml`. Dort steht auch theforkiverse.com, weil diese Instanz am 31.12.2026 schließt. Wer eine Instanz betreibt und dort ebenfalls stehen möchte, kann ein Issue eröffnen oder sich per Mail an sozialwelten@ifwo.eu melden.
 
 ## Was erhoben wird
 

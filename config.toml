@@ -82,4 +82,5 @@ gabe = ["followerpower", "fedihilfe", "fedihelp", "neuhier", "introduction", "vo
 
 [ausnahmen]
 # Diese Instanzen werden nicht direkt abgefragt.
-nicht_abfragen = ["literatur.social", "mastodon.art"]
+# theforkiverse.com schließt am 31.12.2026.
+nicht_abfragen = ["literatur.social", "mastodon.art", "theforkiverse.com"]
