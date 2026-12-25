@@ -76,29 +76,48 @@ def pause(sekunden):
 
 # ---------------------------------------------------------------- Rohdaten
 
-class Rohdatei:
-    """Schreibt je Anfrage eine JSON-Zeile. Fertig ist die Datei erst nach dem Umbenennen."""
+def starte_age(*angaben, **weitere):
+    """Startet age in eigener Sitzung, damit Strg+C es nicht trifft. Unter systemd sorgt KillMode=mixed dafür."""
+    try:
+        return subprocess.Popen(["age", *map(str, angaben)], start_new_session=True, **weitere)
+    except FileNotFoundError:
+        raise Hinweis("Das Programm age fehlt, zu installieren mit: sudo apt install age") from None
 
-    def __init__(self, basis, art):
+
+class Rohdatei:
+    """Schreibt je Anfrage eine JSON-Zeile. Fertig ist die Datei erst nach dem Umbenennen.
+
+    Mit Empfängerdatei läuft alles durch age, Klartext erreicht den Datenträger dann nicht."""
+
+    def __init__(self, basis, art, empfaenger=None):
         self.basis = basis
         self.beginn = jetzt()
         ordner = basis / "rohdaten" / f"{self.beginn:%Y-%m-%d}"
         ordner.mkdir(parents=True, exist_ok=True)
         stamm = f"{art}_{self.beginn:%Y-%m-%dT%H-%M-%SZ}"
         n = 1
-        while any((ordner / f"{stamm}{e}").exists() for e in (".jsonl.gz", ".teil", ".abgebrochen.jsonl.gz")):
+        while any((ordner / f"{stamm}{e}").exists() for e in (
+                ".jsonl.gz", ".jsonl.gz.age", ".teil", ".teil.age", ".abgebrochen.jsonl.gz", ".abgebrochen.jsonl.gz.age")):
             n += 1
             stamm = f"{art}_{self.beginn:%Y-%m-%dT%H-%M-%SZ}_{n}"
-        self.ziel = ordner / f"{stamm}.jsonl.gz"
-        self.teil = ordner / f"{stamm}.teil"
+        endung = ".age" if empfaenger else ""
+        self.ziel = ordner / f"{stamm}.jsonl.gz{endung}"
+        self.teil = ordner / f"{stamm}.teil{endung}"
         self.sperre = threading.Lock()
         self.anfragen = self.fehler = self.empfangen = 0
-        self.datei = gzip.open(self.teil, "wt", encoding="utf-8", compresslevel=6)
+        self.gestoert = False
+        self.age = starte_age("-R", empfaenger, "-o", self.teil, stdin=subprocess.PIPE) if empfaenger else None
+        self.datei = gzip.open(self.age.stdin if self.age else self.teil, "wt", encoding="utf-8", compresslevel=6)
 
     def zeile(self, inhalt):
         text = json.dumps(inhalt, ensure_ascii=False, separators=(",", ":"))
         with self.sperre:
-            self.datei.write(text + "\n")
+            try:
+                self.datei.write(text + "\n")
+            except OSError:
+                self.gestoert = True
+                ABBRUCH.set()
+                raise
 
     def abruf(self, **felder):
         with self.sperre:
@@ -109,7 +128,15 @@ class Rohdatei:
         self.zeile(felder)
 
     def schliesse(self, vollstaendig=True):
-        self.datei.close()
+        try:
+            self.datei.close()
+            if self.age:
+                self.age.stdin.close()
+        except OSError:
+            self.gestoert = True
+        if (self.age and self.age.wait() != 0) or self.gestoert:
+            ABBRUCH.set()
+            raise Hinweis(f"{self.teil.name} ließ sich nicht vollständig schreiben, der Lauf zählt nicht")
         if not self.anfragen:
             self.teil.unlink()
             return None, None
@@ -319,6 +346,7 @@ class Sammler:
         self.heim = konfig["strom"]["heim"]
         self.ausnahmen = set(konfig["ausnahmen"]["nicht_abfragen"])
         self.faelle = set(konfig["faelle"]["instanzen"])
+        self.empfaenger = self.wurzel / "empfaenger.txt" if konfig["verschluesselung"]["aktiv"] else None
         self.server = {}
         self.db = None
         self.schluss = float("inf")
@@ -334,6 +362,17 @@ class Sammler:
         frei = shutil.disk_usage(self.wurzel).free / 1e9
         if frei < self.k["erhebung"]["mindestens_frei_gb"]:
             raise Hinweis(f"nur noch {frei:.1f} GB frei, es wird nichts erhoben")
+
+    def pruefe_schluessel(self):
+        """Ohne brauchbaren öffentlichen Schlüssel wird nichts erhoben, statt unverschlüsselt zu schreiben."""
+        if not self.empfaenger:
+            return
+        if not self.empfaenger.is_file():
+            raise Hinweis(f"{self.empfaenger} fehlt, es wird nichts erhoben")
+        a = starte_age("-R", self.empfaenger, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        meldung = a.communicate()[1].decode(errors="replace").strip()
+        if a.returncode:
+            raise Hinweis(f"Verschlüsseln geht nicht, es wird nichts erhoben. {meldung}")
 
     def oeffne(self, nur_lesen=False):
         datei = self.basis / "zustand.sqlite"
@@ -361,6 +400,8 @@ class Sammler:
         """Dateien eines abgewürgten Laufs bleiben erhalten, bekommen aber einen eindeutigen Namen."""
         for teil in self.basis.glob("rohdaten/*/*.teil"):
             teil.rename(teil.with_name(teil.stem + ".abgewuergt.gz"))
+        for teil in self.basis.glob("rohdaten/*/*.teil.age"):
+            teil.rename(teil.with_name(teil.name.removesuffix(".teil.age") + ".abgewuergt.gz.age"))
 
     def an(self, name, roh):
         s = self.server.setdefault(name, Server(name, self.k["abruf"]))
@@ -391,7 +432,7 @@ class Sammler:
     @contextlib.contextmanager
     def lauf(self, art):
         """Ein Lauf: Rohdatei und Zustand werden gemeinsam gültig, erst die Datei, dann der Zustand."""
-        roh = Rohdatei(self.basis, art)
+        roh = Rohdatei(self.basis, art, self.empfaenger)
         roh.zeile({"lauf": art, "beginn": iso(roh.beginn), "programm": f"data-collector {VERSION}",
                    "stand": STAND, "python": sys.version.split()[0], "phase": self.phase})
         angaben = collections.OrderedDict()
@@ -403,7 +444,11 @@ class Sammler:
             ergebnis = f"abgebrochen: {type(e).__name__}: {e}"[:300]
             raise
         finally:
-            datei, summe = roh.schliesse(ergebnis == "fertig")
+            try:
+                datei, summe = roh.schliesse(ergebnis == "fertig")
+            except BaseException:
+                self.db.rollback()
+                raise
             text = ", ".join(f"{n}: {w}" for n, w in angaben.items())
             self.db.execute("INSERT INTO laeufe(art,beginn,ende,ergebnis,anfragen,fehler,empfangen,datei,sha256,angaben)"
                             " VALUES(?,?,?,?,?,?,?,?,?,?)", (art, iso(roh.beginn), iso(jetzt()), ergebnis,
@@ -1076,8 +1121,9 @@ class Sammler:
         nun, mahnungen = jetzt(), []
         alter = lambda t: f"vor {(nun - lies_zeit(t)).total_seconds() / 3600:.1f} Std." if t else "nie"
         print(f"Phase: {self.phase} (Erhebung {self.start:%d.%m.%Y} bis {self.ende:%d.%m.%Y}), Daten in {self.basis}")
-        dateien = list(self.basis.glob("rohdaten/*/*.gz"))
-        print(f"Rohdaten: {len(dateien)} Dateien, {sum(d.stat().st_size for d in dateien) / 1e6:.0f} MB, "
+        dateien = [d for e in ("gz", "gz.age") for d in self.basis.glob(f"rohdaten/*/*.{e}")]
+        zu = sum(d.suffix == ".age" for d in dateien)
+        print(f"Rohdaten: {len(dateien)} Dateien, davon {zu} verschlüsselt, {sum(d.stat().st_size for d in dateien) / 1e6:.0f} MB, "
               f"frei: {shutil.disk_usage(self.basis).free / 1e9:.0f} GB")
         print("\nZeitleisten")
         for z in self.db.execute("SELECT * FROM strom ORDER BY server<>?, server", (self.heim,)):
@@ -1118,12 +1164,33 @@ class Sammler:
 
 # ---------------------------------------------------------------- Einzelbefehle
 
-def pruefe_bestand(ordner):
-    """Vergleicht Prüfsummen und liest jede Datei einmal ganz durch."""
+@contextlib.contextmanager
+def rohdaten_lesen(datei, schluessel=None):
+    """Öffnet eine Rohdatei zum Lesen, verschlüsselte mit dem privaten Schlüssel."""
+    if datei.suffix != ".age":
+        with gzip.open(datei, "rt", encoding="utf-8") as f:
+            yield f
+        return
+    a = starte_age("-d", "-i", schluessel, datei, stdout=subprocess.PIPE)
+    try:
+        with gzip.open(a.stdout, "rt", encoding="utf-8") as f:
+            yield f
+    finally:
+        a.stdout.close()
+        a.wait()
+    if a.returncode:
+        raise OSError(f"age meldet Fehler bei {datei.name}")
+
+
+def pruefe_bestand(ordner, schluessel=None):
+    """Vergleicht Prüfsummen und liest jede Datei einmal ganz durch, verschlüsselte nur mit Schlüssel."""
     ordner = Path(ordner).expanduser()
     if not (ordner / "pruefsummen").is_dir():
         raise Hinweis(f"In {ordner} gibt es keine Prüfsummen. Gemeint ist der Ordner probe oder erhebung")
-    bekannt, fehlt, falsch, anfragen, zeilen = set(), [], [], 0, 0
+    if schluessel and not Path(schluessel).expanduser().is_file():
+        raise Hinweis(f"{schluessel} gibt es nicht")
+    schluessel = Path(schluessel).expanduser() if schluessel else None
+    bekannt, fehlt, falsch, anfragen, verschlossen = set(), [], [], 0, 0
     for liste in sorted((ordner / "pruefsummen").glob("*.sha256")):
         for zeile in liste.read_text(encoding="utf-8").splitlines():
             summe, name = zeile.split("  ", 1)
@@ -1134,18 +1201,24 @@ def pruefe_bestand(ordner):
                 continue
             with open(datei, "rb") as f:
                 stimmt = hashlib.file_digest(f, "sha256").hexdigest() == summe
+            if datei.suffix == ".age" and not schluessel:
+                verschlossen += 1
+                if not stimmt:
+                    falsch.append(name)
+                continue
             try:
-                with gzip.open(datei, "rt", encoding="utf-8") as f:
+                with rohdaten_lesen(datei, schluessel) as f:
                     for z in f:
-                        zeilen += 1
                         anfragen += "adresse" in json.loads(z)
             except (OSError, EOFError, ValueError, zlib.error):
                 stimmt = False
             if not stimmt:
                 falsch.append(name)
-    fremd = [d.relative_to(ordner).as_posix() for d in ordner.glob("rohdaten/*/*.jsonl.gz")
+    fremd = [d.relative_to(ordner).as_posix() for e in ("", ".age") for d in ordner.glob(f"rohdaten/*/*.jsonl.gz{e}")
              if d.relative_to(ordner).as_posix() not in bekannt]
     print(f"{len(bekannt)} Dateien mit Prüfsumme, {anfragen} Anfragen darin")
+    if verschlossen:
+        print(f"{verschlossen} davon verschlüsselt, ohne --schluessel nur die Prüfsumme verglichen")
     for titel, namen in (("Fehlt", fehlt), ("Beschädigt", falsch), ("Ohne Prüfsumme", fremd)):
         for n in namen[:20]:
             print(f"{titel}: {n}")
@@ -1207,6 +1280,7 @@ def main():
     x.add_argument("--ersetzen", action="store_true", help="vorhandenes Panel vor dem Start ersetzen")
     x = b.add_parser("pruefen", help="prüft Prüfsummen und Lesbarkeit")
     x.add_argument("ordner")
+    x.add_argument("--schluessel", help="Datei mit dem privaten Schlüssel, um auch verschlüsselte Dateien zu lesen")
     x = b.add_parser("altbestand", help="zieht Kandidaten aus der ersten Erhebung")
     x.add_argument("ordner")
     x.add_argument("ausgabe")
@@ -1215,7 +1289,7 @@ def main():
         signal.signal(s, lambda *_: ABBRUCH.set())
     try:
         if a.befehl == "pruefen":
-            return int(pruefe_bestand(a.ordner))
+            return int(pruefe_bestand(a.ordner, a.schluessel))
         if a.befehl == "altbestand":
             return aus_altbestand(a.ordner, a.ausgabe)
         with open(a.config, "rb") as f:
@@ -1226,6 +1300,7 @@ def main():
             s.oeffne(nur_lesen=True)
             return int(s.zeige_stand())
         s.pruefe_platz(None if a.daten else konfig["erhebung"]["einhaengepunkt"])
+        s.pruefe_schluessel()
         with s.allein():
             s.oeffne()
             if a.befehl == "lauf":

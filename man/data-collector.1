@@ -1,4 +1,4 @@
-.TH DATA-COLLECTOR 1 "2026-12-24" "2.0" "Mastodon Data Collector"
+.TH DATA-COLLECTOR 1 "2026-12-25" "2.0" "Mastodon Data Collector"
 .SH NAME
 data-collector \- erhebt öffentliche Beiträge aus dem Fediverse
 .SH ÜBERSICHT
@@ -19,8 +19,8 @@ Zeigt letzte Läufe, Rückstände, Fehler, freien Platz und Zeiten ohne Netz.
 .BR auslosen " [" \-\-ersetzen ]
 Lost Panel, Kern und Instanzprobe aus und schreibt \fIpanel/panel.json\fR. Ein vorhandenes Panel lässt sich mit \fB\-\-ersetzen\fR neu auslosen, solange die Erhebung nicht begonnen hat.
 .TP
-.BI pruefen " ORDNER"
-Vergleicht alle Dateien in \fIprobe\fR oder \fIerhebung\fR mit ihren Prüfsummen und liest jede ganz durch.
+.BI pruefen " ORDNER " "\fR[\fB\-\-schluessel\fR " DATEI "\fR]"
+Vergleicht alle Dateien in \fIprobe\fR oder \fIerhebung\fR mit ihren Prüfsummen und liest jede ganz durch. Verschlüsselte Dateien liest es nur mit dem privaten Schlüssel.
 .TP
 .BI altbestand " ORDNER AUSGABE"
 Zieht Konten aus JSON-Dateien der ersten Erhebung. Die Ausgabe gehört als \fI.json.gz\fR nach \fIpanel/kandidaten\fR.
@@ -36,6 +36,9 @@ Anderer Datenordner, etwa zum Ausprobieren. Der Einhängepunkt wird dann nicht g
 .I config.toml
 Zeitraum, Datenordner, Instanzen, vertiefte Fälle, Schlagworte, Abstände, Ausnahmen und Umfang des Panels.
 .TP
+.I empfaenger.txt
+Öffentlicher Schlüssel im Datenordner. Fehlt er, wird nichts erhoben, solange \fIconfig.toml\fR die Verschlüsselung verlangt.
+.TP
 .I zustand.sqlite
 Was als Nächstes ansteht und welche Läufe es gab.
 .SH RÜCKGABEWERT
@@ -45,5 +48,6 @@ auch, wenn eine Zeitleiste länger als zwölf Stunden nicht gelesen wurde, bei
 .B pruefen
 bei fehlenden oder beschädigten Dateien.
 .SH SIEHE AUCH
+.BR age (1),
 .BR systemctl (1),
 .BR sha256sum (1)

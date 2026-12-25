@@ -1,6 +1,6 @@
 # Mastodon Data Collector
 
-Erhebt öffentliche Beiträge aus dem Fediverse über die Mastodon-API und speichert jede Serverantwort unverändert, zusammen mit Adresse, Zeitpunkt und Status der Anfrage. Version 2 ist für eine Erhebung über das ganze Jahr 2027 gebaut und läuft auf einem Raspberry Pi 4. Sie braucht Python ab 3.11 und keine weiteren Pakete.
+Erhebt öffentliche Beiträge aus dem Fediverse über die Mastodon-API und speichert jede Serverantwort unverändert, zusammen mit Adresse, Zeitpunkt und Status der Anfrage. Version 2 ist für eine Erhebung über das ganze Jahr 2027 gebaut und läuft auf einem Raspberry Pi 4. Sie braucht Python ab 3.11 und [age](https://age-encryption.org) zum Verschlüsseln, sonst keine weiteren Pakete.
 
 Die Programme der ersten Erhebung von 2025 und 2026 liegen unverändert unter [erste-erhebung](erste-erhebung).
 
@@ -49,11 +49,14 @@ Weil nur Konten in die Auswahl kommen, die in diesen Zeiträumen geschrieben hab
 ```
 probe/        Abrufe vor dem Start
 erhebung/     Abrufe ab dem Start
-  rohdaten/JJJJ-MM-TT/ART_ZEIT.jsonl.gz
+  rohdaten/JJJJ-MM-TT/ART_ZEIT.jsonl.gz.age
   pruefsummen/JJJJ-MM-TT.sha256
   zustand.sqlite
 panel/        Kandidaten und Ergebnis der Auslosung
+empfaenger.txt
 ```
+
+Rohdaten werden schon beim Schreiben verschlüsselt. Auf dem Rechner, der erhebt, liegt dafür nur der öffentliche Schlüssel. Lesen lassen sie sich allein mit dem privaten Schlüssel, der an einen anderen Ort gehört. Fehlt der öffentliche Schlüssel, wird nichts erhoben. `zustand.sqlite` und `panel/` bleiben unverschlüsselt, weil jeder Lauf sie braucht. Sie enthalten Kontonamen und Adressen von Beiträgen, aber keine Beitragstexte.
 
 Die erste Zeile einer Rohdatei nennt Lauf, Programmversion und Commit, jede weitere steht für eine Anfrage. Das Feld `antwort` enthält den Text, den der Server geschickt hat. Fehlgeschlagene Anfragen stehen mit ihrem Fehler ebenfalls darin. Ausnahme sind Antworten ohne JSON, die nach 20.000 Zeichen gekürzt und so gekennzeichnet werden. Alle Zeiten sind UTC.
 
@@ -76,13 +79,23 @@ An jeden Server geht höchstens eine Anfrage gleichzeitig, mit mindestens 1,1 Se
 
 Datenordner, Zeitraum und Instanzen stehen in `config.toml`.
 
+Das Schlüsselpaar entsteht auf einem anderen Rechner als dem, der erhebt:
+
+```bash
+age-keygen -o privat.txt                 # privater Schlüssel, sicher und doppelt aufbewahren
+age-keygen -y privat.txt                 # öffentlicher Schlüssel, gehört als empfaenger.txt in den Datenordner
+```
+
+Mit `aktiv = false` unter `[verschluesselung]` schreibt das Programm unverschlüsselt.
+
 ## Befehle
 
 ```bash
 data-collector lauf                      # erledigt, was gerade fällig ist
 data-collector stand                     # was erhoben ist und was aussteht
 data-collector auslosen                  # lost das Panel aus
-data-collector pruefen ORDNER            # vergleicht Prüfsummen und liest jede Datei
+data-collector pruefen ORDNER            # vergleicht Prüfsummen, liest unverschlüsselte Dateien
+data-collector pruefen ORDNER --schluessel privat.txt    # liest auch verschlüsselte
 data-collector altbestand ORDNER DATEI   # Kandidaten aus der ersten Erhebung
 data-collector --daten ORDNER lauf       # Ausprobieren in einem anderen Ordner
 ```

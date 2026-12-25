@@ -8,6 +8,7 @@ mkdir -p "$ziel" ~/.local/share/man/man1
 ln -sfn "$hier/data_collector.py" "$ziel/data-collector"
 ln -sfn "$hier/man/data-collector.1" ~/.local/share/man/man1/data-collector.1
 echo "Befehl eingerichtet: $ziel/data-collector"
+command -v age >/dev/null || echo "Es fehlt noch das Programm age: sudo apt install age"
 [ "${1:-}" = --zeitplan ] || exit 0
 
 daten=$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["erhebung"]["daten"])' "$hier/config.toml")
@@ -23,6 +24,7 @@ Type=oneshot
 User=$(id -un)
 ExecStart=/usr/bin/python3 "$hier/data_collector.py" lauf
 TimeoutStopSec=120
+KillMode=mixed
 Nice=5
 NoNewPrivileges=yes
 PrivateTmp=yes

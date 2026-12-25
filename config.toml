@@ -22,6 +22,11 @@ zeitlimit = 30
 # Nach so vielen Minuten beginnt ein Lauf keine weiteren Einzelabrufe mehr, der nächste macht weiter.
 laufzeit_minuten = 40
 
+[verschluesselung]
+# Rohdaten beim Schreiben mit age verschlüsseln. Der öffentliche Schlüssel steht als empfaenger.txt im Datenordner,
+# der private gehört auf einen anderen Rechner. Ohne ihn sind die Rohdaten verloren.
+aktiv = true
+
 [strom]
 # Von hier kommt die öffentliche Zeitleiste mit allem, was dort ankommt.
 heim = "ifwo.eu"
