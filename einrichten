@@ -46,4 +46,4 @@ WantedBy=timers.target
 UNIT
 sudo systemctl daemon-reload
 sudo systemctl enable --now data-collector.timer
-systemctl list-timers data-collector.timer --no-pager | head -2
+systemctl list-timers data-collector.timer --no-pager | sed -n 1,2p
