@@ -30,7 +30,7 @@ instanzen = [
   "chaos.social", "troet.cafe", "norden.social", "social.tchncs.de",
   "nrw.social", "social.cologne", "muenchen.social", "hessen.social",
   "mastodon.world", "mas.to", "piaille.fr", "masto.es",
-  "social.anoxinon.de",
+  "social.anoxinon.de", "mathe.social",
 ]
 alle_stunden = 3
 ueberlappung_stunden = 1

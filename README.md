@@ -22,7 +22,7 @@ Instanzen, die Archivierung oder Forschung ausdrücklich untersagen, werden nich
 
 ## Was erhoben wird
 
-**Zeitleisten.** Alle drei Stunden die öffentliche Zeitleiste einer Heimatinstanz und die lokalen Zeitleisten von dreizehn weiteren Instanzen. Einmal am Tag wird die Zeitleiste der Heimatinstanz 48 Stunden zurückgelesen, weil Mastodon verspätet eingetroffene Beiträge nach ihrem Erstellungsdatum einsortiert. Öffentliche Zeitleisten enthalten keine Boosts und keine Antworten an andere Konten.
+**Zeitleisten.** Alle drei Stunden die öffentliche Zeitleiste einer Heimatinstanz und die lokalen Zeitleisten von vierzehn weiteren Instanzen. Einmal am Tag wird die Zeitleiste der Heimatinstanz 48 Stunden zurückgelesen, weil Mastodon verspätet eingetroffene Beiträge nach ihrem Erstellungsdatum einsortiert. Öffentliche Zeitleisten enthalten keine Boosts und keine Antworten an andere Konten.
 
 **Nachmessung.** Jeder Beitrag aus der Zeitleiste der Heimatinstanz wird nach einem und nach sieben Tagen dort abgefragt, wo er geschrieben wurde. Erst dort stehen verlässliche Zahlen zu Favoriten, Boosts und Antworten. Dazu kommen die sichtbaren Konten hinter Boosts und Favoriten und der Gesprächsverlauf. Das geht nur bei Servern, die ihre Beiträge wie Mastodon adressieren. Alle übrigen werden mit Grund vermerkt.
 
