@@ -47,8 +47,13 @@ tief_stunden = 48
 # Mastodon nennt für Favoriten keinen Zeitpunkt, er lässt sich nur zwischen zwei Messungen eingrenzen.
 # Beiträge, die nur über Schlagworte gefunden wurden, werden nur zum letzten Zeitpunkt gemessen.
 tage = [1, 7]
+# Von den Beiträgen des Kerns und der Fälle wird jeder so vielte nach so vielen Tagen noch einmal gemessen.
+spaet = 30
+spaet_jeder = 10
 # Höchstens so viele Seiten zu je 80 Konten bei Boosts und Favoriten.
 seiten = 5
+# Bei Beiträgen des Kerns und der Fälle wird für höchstens so viele direkte Antworten gelesen, wer sie favorisiert hat.
+antworten = 40
 
 [panel]
 # Aus dieser Zeichenkette und dem Kontonamen ergibt sich die Reihenfolge der Auslosung.
@@ -58,10 +63,12 @@ andere = 2500
 top_deutsch = 100
 top_andere = 100
 # Kern: die zuerst gelosten Konten ohne Bots. Hier werden auch die eigenen Beiträge nachgemessen
-# und monatlich die öffentlichen Folgelisten gelesen, höchstens so viele Seiten zu je 80 Konten.
+# und monatlich die öffentlichen Folgelisten gelesen, höchstens so viele Seiten zu je 80 Konten je Richtung.
 kern_deutsch = 500
 kern_andere = 500
-folgeseiten = 25
+folgeseiten = 125
+# Täglich gelesen: so viele der neuesten Einträge beider Folgelisten, höchstens 80.
+neue_folgen = 40
 # So viele Server beliebiger Fediverse-Software werden ausgelost und wöchentlich auf ihr Fortbestehen geprüft.
 instanzprobe = 2000
 

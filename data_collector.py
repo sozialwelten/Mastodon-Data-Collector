@@ -324,7 +324,7 @@ CREATE TABLE IF NOT EXISTS messungen(uri TEXT, tag INT, server TEXT, kennung TEX
   ergebnis TEXT, gemessen REAL, quelle TEXT, PRIMARY KEY(uri, tag)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS messungen_offen ON messungen(faellig) WHERE ergebnis IS NULL;
 CREATE TABLE IF NOT EXISTS konten(schluessel TEXT PRIMARY KEY, server TEXT, kennung TEXT, gruppen TEXT, letzter TEXT,
-  tag TEXT DEFAULT '', woche TEXT DEFAULT '', monat TEXT DEFAULT '', wieder REAL DEFAULT 0, status TEXT);
+  tag TEXT DEFAULT '', woche TEXT DEFAULT '', monat TEXT DEFAULT '', wieder REAL DEFAULT 0, status TEXT, folgen TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS schlagworte(server TEXT, wort TEXT, bis TEXT, tag TEXT DEFAULT '', wieder REAL DEFAULT 0,
   status TEXT, PRIMARY KEY(server, wort));
 CREATE TABLE IF NOT EXISTS instanzprobe(server TEXT PRIMARY KEY, woche TEXT DEFAULT '', versuche INT DEFAULT 0,
@@ -348,6 +348,7 @@ class Sammler:
         self.faelle = set(konfig["faelle"]["instanzen"])
         self.empfaenger = self.wurzel / "empfaenger.txt" if konfig["verschluesselung"]["aktiv"] else None
         self.server = {}
+        self.kern = set()
         self.db = None
         self.schluss = float("inf")
         self.netz_weg = None
@@ -385,6 +386,8 @@ class Sammler:
             self.db = sqlite3.connect(datei)
             self.db.execute("PRAGMA journal_mode=WAL")
             self.db.executescript(SCHEMA)
+            if "folgen" not in [z[1] for z in self.db.execute("PRAGMA table_info(konten)")]:
+                self.db.execute("ALTER TABLE konten ADD COLUMN folgen TEXT DEFAULT ''")
         self.db.row_factory = sqlite3.Row
 
     @contextlib.contextmanager
@@ -510,8 +513,8 @@ class Sammler:
     def konten_faellig(self, spalte):
         if self.phase == "erhebung" and jetzt() >= self.ende:
             return []
-        wert = {"tag": self.tag, "woche": self.woche, "monat": self.monat}[spalte]()
-        nur = " AND (' '||gruppen||' ' LIKE '% kern %' OR ' '||gruppen||' ' LIKE '% fall %')" if spalte == "monat" else ""
+        wert = {"tag": self.tag, "folgen": self.tag, "woche": self.woche, "monat": self.monat}[spalte]()
+        nur = " AND (' '||gruppen||' ' LIKE '% kern %' OR ' '||gruppen||' ' LIKE '% fall %')" if spalte in ("monat", "folgen") else ""
         return self.db.execute(f"SELECT * FROM konten WHERE {spalte}<>? AND wieder<=?{nur} ORDER BY schluessel",
                                (wert, time.time())).fetchall()
 
@@ -644,6 +647,12 @@ class Sammler:
             neu += self.db.execute("INSERT OR IGNORE INTO messungen(uri,tag,server,kennung,faellig,ergebnis,quelle)"
                                    " VALUES(?,?,?,?,?,?,?)", (b["uri"], tag, server, kennung, erstellt + tag * 86400,
                                                               ergebnis, quelle)).rowcount
+        # Ein Teil der Beiträge des Kerns und der Fälle wird viel später noch einmal gemessen. Die Auswahl hängt nur an der Adresse.
+        spaet, teil = self.k["nachmessung"]["spaet"], self.k["nachmessung"]["spaet_jeder"]
+        if quelle == "kern" and not grund and int(hashlib.sha256(b["uri"].encode()).hexdigest(), 16) % teil == 0:
+            if self.phase == "erhebung" or time.time() < erstellt + spaet * 86400:
+                neu += self.db.execute("INSERT OR IGNORE INTO messungen(uri,tag,server,kennung,faellig,quelle) VALUES(?,?,?,?,?,?)",
+                                       (b["uri"], spaet, server, kennung, erstellt + spaet * 86400, quelle)).rowcount
         return neu
 
     def merke_kandidat(self, b):
@@ -708,10 +717,23 @@ class Sammler:
             if a.daten.get(feld):
                 self.seitenweise(s, f"/api/v1/statuses/{z['kennung']}/{weg}?limit=80", self.k["nachmessung"]["seiten"])
         if a.daten.get("replies_count"):
-            s.hole(f"/api/v1/statuses/{z['kennung']}/context")
+            verlauf = s.hole(f"/api/v1/statuses/{z['kennung']}/context")
+            konto = konto_kurz(a.daten.get("account") or {})
+            if konto and konto["schluessel"] in self.kern:
+                self.dank(s, a.daten, verlauf.daten)
         return "fertig"
 
+    def dank(self, s, beitrag, verlauf):
+        """Wer die direkten Antworten auf einen Beitrag favorisiert hat. Der eigene Server kennt die Favoriten seiner Konten."""
+        folgende = verlauf.get("descendants") if isinstance(verlauf, dict) else None
+        antworten = [b for b in folgende or [] if b.get("in_reply_to_id") == beitrag["id"] and b.get("favourites_count")
+                     and (b.get("account") or {}).get("id") != beitrag["account"]["id"]]
+        for b in antworten[:self.k["nachmessung"]["antworten"]]:
+            s.hole(f"/api/v1/statuses/{quote(str(b['id']))}/favourited_by?limit=80")
+
     def nachmessung(self, faellig):
+        self.kern = {z[0] for z in self.db.execute("SELECT schluessel FROM konten WHERE ' '||gruppen||' ' LIKE '% kern %'"
+                                                   " OR ' '||gruppen||' ' LIKE '% fall %'")}
         with self.lauf("nachmessung") as (roh, angaben):
             arbeit = collections.defaultdict(list)
             for z in faellig:
@@ -792,35 +814,35 @@ class Sammler:
             self.db.execute(f"UPDATE {tabelle} SET wieder=?, status=? WHERE server=?", (time.time() + 7200, grund, name))
 
     def profile(self, faellig):
-        with self.lauf("profile") as (roh, angaben):
-            arbeit = collections.defaultdict(list)
-            for z in faellig:
-                arbeit[z["server"]].append(z)
-            woche, zaehler, ausfaelle = self.woche(), collections.Counter(), []
-            for name, fertig, weg in self.je_server(
-                    arbeit, lambda s, z: s.hole(f"/api/v1/accounts/{quote(z['kennung'])}").status, roh):
-                for z, status in fertig:
-                    zaehler[f"Status {status}"] += 1
-                    self.db.execute("UPDATE konten SET woche=? WHERE schluessel=?", (woche, z["schluessel"]))
-                if weg and weg != "beendet":
-                    ausfaelle.append((name, weg))
-            self.vertage("konten", ausfaelle)
-            angaben.update({"fällig": len(faellig), **zaehler})
+        self.je_konto("profile", "woche", self.woche(), faellig,
+                      lambda s, z: s.hole(f"/api/v1/accounts/{quote(z['kennung'])}").status)
 
     def folgelisten(self, faellig):
         """Wem die Konten des Kerns und der Fälle folgen und wer ihnen folgt, soweit sie es öffentlich zeigen."""
         def lies(s, z):
+            # Verborgene Listen kommen leer an. Das Profil direkt davor nennt die Zahl der Verbindungen.
+            s.hole(f"/api/v1/accounts/{quote(z['kennung'])}")
             return [self.seitenweise(s, f"/api/v1/accounts/{quote(z['kennung'])}/{was}?limit=80", self.k["panel"]["folgeseiten"])
                     for was in ("following", "followers")][0]
-        with self.lauf("folgelisten") as (roh, angaben):
+        self.je_konto("folgelisten", "monat", self.monat(), faellig, lies)
+
+    def folgen(self, faellig):
+        """Die neuesten Einträge beider Folgelisten, damit neues Folgen auf den Tag genau eingegrenzt ist."""
+        def lies(s, z):
+            return [s.hole(f"/api/v1/accounts/{quote(z['kennung'])}/{was}?limit={self.k['panel']['neue_folgen']}").status
+                    for was in ("following", "followers")][0]
+        self.je_konto("folgen", "folgen", self.tag(), faellig, lies)
+
+    def je_konto(self, art, spalte, wert, faellig, lies):
+        with self.lauf(art) as (roh, angaben):
             arbeit = collections.defaultdict(list)
             for z in faellig:
                 arbeit[z["server"]].append(z)
-            monat, zaehler, ausfaelle = self.monat(), collections.Counter(), []
+            zaehler, ausfaelle = collections.Counter(), []
             for name, fertig, weg in self.je_server(arbeit, lies, roh):
                 for z, status in fertig:
                     zaehler[f"Status {status}"] += 1
-                    self.db.execute("UPDATE konten SET monat=? WHERE schluessel=?", (monat, z["schluessel"]))
+                    self.db.execute(f"UPDATE konten SET {spalte}=? WHERE schluessel=?", (wert, z["schluessel"]))
                 if weg and weg != "beendet":
                     ausfaelle.append((name, weg))
             self.vertage("konten", ausfaelle)
@@ -918,7 +940,8 @@ class Sammler:
             print("ACHTUNG: Es gibt noch kein Panel, bitte data-collector auslosen ausführen", flush=True)
         self.schluss = time.monotonic() + self.k["abruf"]["laufzeit_minuten"] * 60
         aufgaben = ((self.messungen_faellig, self.nachmessung), (self.schlagworte_faellig, self.schlagworte),
-                    (lambda: self.konten_faellig("tag"), self.panel), (lambda: self.konten_faellig("woche"), self.profile),
+                    (lambda: self.konten_faellig("tag"), self.panel),
+                    (lambda: self.konten_faellig("folgen"), self.folgen), (lambda: self.konten_faellig("woche"), self.profile),
                     (lambda: self.konten_faellig("monat"), self.folgelisten), (self.instanzen_faellig, self.instanzen),
                     (self.instanzprobe_faellig, self.probe_instanzen))
         ganz, anteil = self.schluss, self.k["abruf"]["laufzeit_minuten"] * 60 * 0.4
@@ -956,15 +979,18 @@ class Sammler:
     def kandidaten(self):
         """Alle bekannten Konten mit der Sprache, in der sie überwiegend schreiben."""
         alle = {}
-        def dazu(schluessel, name, server, follower, bot, sprachen):
+        def dazu(quelle, schluessel, name, server, follower, bot, sprachen):
             k = alle.setdefault(schluessel, {"schluessel": schluessel, "name": name, "server": server,
-                                             "follower": 0, "bot": False, "sprachen": collections.Counter()})
+                                             "follower": 0, "bot": False, "sprachen": collections.Counter(),
+                                             "beitraege": {"erste_erhebung": 0, "probetage": 0, "ohne_sprachangabe": 0}})
             k["follower"], k["bot"] = max(k["follower"], follower), bool(bot)
             k["sprachen"].update(sprachen)
+            k["beitraege"][quelle] += sum(sprachen.values())
+            k["beitraege"]["ohne_sprachangabe"] += sprachen.get("", 0)
         for datei in sorted((self.wurzel / "panel" / "kandidaten").glob("*.json.gz")):
             with gzip.open(datei, "rt", encoding="utf-8") as f:
                 for k in json.load(f):
-                    dazu(k["schluessel"], k["name"], k["server"], k["follower"], k["bot"], k["sprachen"])
+                    dazu("erste_erhebung", k["schluessel"], k["name"], k["server"], k["follower"], k["bot"], k["sprachen"])
         probe = self.wurzel / "probe" / "zustand.sqlite"
         if probe.exists():
             db = sqlite3.connect(f"{probe.as_uri()}?mode=ro", uri=True)
@@ -972,7 +998,7 @@ class Sammler:
             for schluessel, sprache, n in db.execute("SELECT schluessel,sprache,count(*) FROM gesehen GROUP BY 1,2"):
                 sprachen[schluessel][sprache] = n
             for z in db.execute("SELECT schluessel,name,server,follower,bot FROM kandidaten"):
-                dazu(*z, sprachen[z[0]])
+                dazu("probetage", *z, sprachen[z[0]])
             db.close()
         for k in alle.values():
             k["sprachen"].pop("", None)
@@ -1050,7 +1076,8 @@ class Sammler:
         text = json.dumps(liste, ensure_ascii=False)
         los = lambda k: hashlib.sha256(f"{p['startwert']}:{k['schluessel']}".encode()).hexdigest()
         gruppen = {"deutsch": [k for k in liste if k["sprache"] == "de"], "andere": [k for k in liste if k["sprache"] != "de"]}
-        print(f"Kandidaten: {len(gruppen['deutsch'])} deutschsprachig, {len(gruppen['andere'])} andere", flush=True)
+        ohne = sum(not k["sprache"] for k in liste)
+        print(f"Kandidaten: {len(gruppen['deutsch'])} deutschsprachig, {len(gruppen['andere'])} andere, davon {ohne} ohne Sprachangabe", flush=True)
         geprueft, verworfen = {}, {}
         self.pruefe_netz()
         with self.lauf("auslosung") as (roh, angaben):
@@ -1100,7 +1127,7 @@ class Sammler:
         with gzip.open(ordner / "kandidatenliste.json.gz", "wt", encoding="utf-8") as f:
             f.write(text)
         ergebnis = {"zeit": iso(jetzt()), "startwert": p["startwert"], "programm": f"data-collector {VERSION}", "stand": STAND,
-                    "kandidaten": {g: len(k) for g, k in gruppen.items()},
+                    "kandidaten": {**{g: len(k) for g, k in gruppen.items()}, "andere ohne Sprachangabe": ohne},
                     "kandidatenliste_sha256": hashlib.sha256(text.encode()).hexdigest(),
                     "instanzprobe": probe,
                     "konten": sorted((k for k in geprueft.values() if k["gruppen"]), key=lambda k: k["schluessel"]),
@@ -1157,7 +1184,7 @@ class Sammler:
         for z in self.db.execute("SELECT * FROM strom ORDER BY server<>?, server", (self.heim,)):
             print(f"  {z['server']:22}{alter(z['bis']):>16}  {z['meldung'] or ''}")
         print("\nNachmessung")
-        for tag in self.k["nachmessung"]["tage"]:
+        for tag in [*self.k["nachmessung"]["tage"], self.k["nachmessung"]["spaet"]]:
             werte = self.db.execute("SELECT coalesce(ergebnis, CASE WHEN faellig<=? THEN 'fällig' ELSE 'noch nicht fällig' END) e,"
                                     " count(*) n FROM messungen WHERE tag=? GROUP BY 1 ORDER BY 2 DESC", (time.time(), tag))
             print(f"  nach {tag} {'Tag' if tag == 1 else 'Tagen'}: " + (", ".join(f"{z['e']} {z['n']}" for z in werte) or "noch nichts"))

@@ -28,7 +28,9 @@ Instanzen, die Archivierung oder Forschung ausdrücklich untersagen, werden nich
 
 **Panel.** 5.000 ausgeloste Konten, je zur Hälfte deutschsprachig und anderssprachig, und je 100 Konten mit den meisten Followern. Dazu die Kontaktkonten der beteiligten Instanzen. Gelesen werden täglich alle neuen Einträge samt Antworten und Boosts, wöchentlich das Profil.
 
-**Kern.** Die ersten 1.000 gelosten Konten ohne Bots. Bei ihnen werden auch die eigenen Beiträge nach einem und nach sieben Tagen nachgemessen und monatlich die öffentlichen Folgelisten gelesen. Damit lässt sich verfolgen, wer wem antwortet, wer erwidert und ob sich beide vorher kannten.
+**Kern.** Die ersten 1.000 gelosten Konten ohne Bots. Bei ihnen werden auch die eigenen Beiträge nach einem und nach sieben Tagen nachgemessen, jeder zehnte noch einmal nach 30 Tagen. Zu den direkten Antworten auf diese Beiträge wird gelesen, wer sie favorisiert hat. Die öffentlichen Folgelisten werden monatlich bis zu 10.000 Einträgen je Richtung gelesen, unmittelbar davor das Profil, und täglich die neuesten 40 Einträge. Damit lässt sich verfolgen, wer wem antwortet, wer erwidert und ob sich beide vorher kannten.
+
+Mastodon nennt für Favoriten und neues Folgen keinen Zeitpunkt. Beides lässt sich nur zwischen zwei Messungen eingrenzen. Verborgene Folgelisten kommen als leere Liste an und sind daran zu erkennen, dass das Profil trotzdem Verbindungen zählt. Abgeschnittene Listen verweisen auf ihrer letzten Seite auf eine weitere.
 
 **Vertiefte Fälle.** Für einzelne Instanzen werden alle Konten gelesen, die dort öffentlich schreiben oder im öffentlichen Verzeichnis stehen, so wie sonst nur der Kern. Damit lässt sich eine Gemeinschaft als Ganzes betrachten. Derzeit gilt das für ifwo.eu, die der Autor selbst betreibt, und für social.anoxinon.de, bei deren Trägerverein er im Vorstand ist. Veröffentlicht werden dazu nur zusammengefasste Zahlen.
 
@@ -40,7 +42,7 @@ Instanzen, die Archivierung oder Forschung ausdrücklich untersagen, werden nich
 
 ## Auslosung
 
-Kandidaten sind alle Konten, die in der ersten Erhebung oder in den Probetagen vor dem Start in einer der gelesenen Zeitleisten standen. Ihre Sprache ist die, in der sie dort überwiegend schreiben. Die Reihenfolge ergibt sich aus dem SHA-256-Wert von Startwert und Kontoname und lässt sich damit nachrechnen. Aufgenommen wird der Reihe nach, wer bei der eigenen Instanz lesbar ist. `panel.json` enthält das Ergebnis und zu jedem verworfenen Konto den Grund.
+Kandidaten sind alle Konten, die in der ersten Erhebung oder in den Probetagen vor dem Start in einer der gelesenen Zeitleisten standen. Ihre Sprache ist die, in der sie dort überwiegend schreiben. Zur Gruppe der anderen zählen auch Konten, deren Beiträge keine Sprachangabe tragen. `kandidatenliste.json.gz` nennt zu jedem Konto, wie viele seiner Beiträge aus der ersten Erhebung und aus den Probetagen stammen und wie viele keine Sprachangabe haben. Die Reihenfolge ergibt sich aus dem SHA-256-Wert von Startwert und Kontoname und lässt sich damit nachrechnen. Aufgenommen wird der Reihe nach, wer bei der eigenen Instanz lesbar ist. `panel.json` enthält das Ergebnis und zu jedem verworfenen Konto den Grund.
 
 Weil nur Konten in die Auswahl kommen, die in diesen Zeiträumen geschrieben haben, sind aktive Konten stärker vertreten als stille. Konten der Instanzen, deren lokale Zeitleiste gelesen wird, haben eine höhere Chance als andere.
 
