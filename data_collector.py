@@ -36,6 +36,7 @@ VERSION = "2.0"
 HIER = Path(__file__).resolve().parent
 UTC = timezone.utc
 ABBRUCH = threading.Event()
+AUSGENOMMEN = "ausgenommen.txt"
 HOSTNAME = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$")
 NICHT_OEFFENTLICH = (".local", ".localhost", ".internal", ".lan", ".home.arpa", ".onion", ".i2p", ".test")
 
@@ -294,6 +295,20 @@ def konto_kurz(konto):
             "follower": max(konto.get("followers_count") or 0, 0), "bot": bool(konto.get("bot"))}
 
 
+def konto_lesen(text):
+    """Schlüssel eines Kontos aus einer Angabe wie @Name@instanz.example, sonst None."""
+    m = re.fullmatch(r"@?(\w[\w.-]*)@([^@\s/]+)", text.strip().lower())
+    return f"{m[1]}@{m[2]}" if m and server_gueltig(m[2]) else None
+
+
+def lies_ausgenommene(datei):
+    """Konten, die widersprochen haben, eines je Zeile. Die Datei liegt nur im Datenordner. Unlesbare Zeilen ergeben None."""
+    if not datei.exists():
+        return set()
+    zeilen = [z.split("#")[0].strip() for z in datei.read_text(encoding="utf-8").splitlines()]
+    return {konto_lesen(z) for z in zeilen if z}
+
+
 def schlank(b):
     """Nur was für den Zustand gebraucht wird, die ganze Antwort steht in der Rohdatei."""
     konto = b["account"]
@@ -346,6 +361,9 @@ class Sammler:
         self.heim = konfig["strom"]["heim"]
         self.ausnahmen = set(konfig["ausnahmen"]["nicht_abfragen"])
         self.faelle = set(konfig["faelle"]["instanzen"])
+        self.ausgenommen = lies_ausgenommene(self.wurzel / AUSGENOMMEN)
+        self.ausgenommen_unklar = None in self.ausgenommen
+        self.ausgenommen.discard(None)
         self.empfaenger = self.wurzel / "empfaenger.txt" if konfig["verschluesselung"]["aktiv"] else None
         self.server = {}
         self.kern = set()
@@ -618,6 +636,8 @@ class Sammler:
 
     def trage_ein(self, schluessel, server, kennung, gruppen):
         """Nimmt ein Konto in die tägliche Abfrage auf oder ergänzt seine Gruppen."""
+        if schluessel in self.ausgenommen:
+            return
         z = self.db.execute("SELECT gruppen FROM konten WHERE schluessel=?", (schluessel,)).fetchone()
         if not z:
             self.db.execute("INSERT INTO konten(schluessel,server,kennung,gruppen) VALUES(?,?,?,?)",
@@ -632,7 +652,10 @@ class Sammler:
             return 0
         server, kennung = heimat_des_beitrags(b)
         grund, neu = None, 0
-        if not server or not server_gueltig(server):
+        konto = konto_kurz(b.get("account") or {})
+        if konto and konto["schluessel"] in self.ausgenommen:
+            grund = "widersprochen"
+        elif not server or not server_gueltig(server):
             grund = "keine Mastodon-Adresse"
         elif server in self.ausnahmen:
             grund = "ausgenommen"
@@ -727,7 +750,8 @@ class Sammler:
         """Wer die direkten Antworten auf einen Beitrag favorisiert hat. Der eigene Server kennt die Favoriten seiner Konten."""
         folgende = verlauf.get("descendants") if isinstance(verlauf, dict) else None
         antworten = [b for b in folgende or [] if b.get("in_reply_to_id") == beitrag["id"] and b.get("favourites_count")
-                     and (b.get("account") or {}).get("id") != beitrag["account"]["id"]]
+                     and (b.get("account") or {}).get("id") != beitrag["account"]["id"]
+                     and (konto_kurz(b.get("account") or {}) or {"schluessel": None})["schluessel"] not in self.ausgenommen]
         for b in antworten[:self.k["nachmessung"]["antworten"]]:
             s.hole(f"/api/v1/statuses/{quote(str(b['id']))}/favourited_by?limit=80")
 
@@ -767,6 +791,18 @@ class Sammler:
             self.trage_ein(konto["schluessel"], konto["server"], konto["kennung"], konto["gruppen"])
         self.db.commit()
         return True
+
+    def nimm_aus(self):
+        """Konten, die widersprochen haben, aus der täglichen Abfrage nehmen und ihre offenen Nachmessungen streichen."""
+        for schluessel in sorted(self.ausgenommen):
+            name, server = schluessel.split("@")
+            z = self.db.execute("SELECT kennung FROM konten WHERE schluessel=?", (schluessel,)).fetchone()
+            anfang = [f"https://{server}/users/{name}/"] + ([f"https://{server}/ap/users/{z['kennung']}/"] if z else [])
+            for a in anfang:
+                self.db.execute("UPDATE messungen SET ergebnis='widersprochen' WHERE ergebnis IS NULL AND server=?"
+                                " AND lower(substr(uri,1,?))=?", (server, len(a), a))
+            self.db.execute("DELETE FROM konten WHERE schluessel=?", (schluessel,))
+        self.db.commit()
 
     def eintraege(self, s, z):
         """Alle neuen Einträge eines Kontos, Antworten und Boosts eingeschlossen."""
@@ -935,6 +971,7 @@ class Sammler:
 
     def durchgang(self):
         self.raeume_reste_auf()
+        self.nimm_aus()
         hat_panel = self.lade_panel()
         if self.phase == "erhebung" and not hat_panel:
             print("ACHTUNG: Es gibt noch kein Panel, bitte data-collector auslosen ausführen", flush=True)
@@ -1003,7 +1040,8 @@ class Sammler:
         for k in alle.values():
             k["sprachen"].pop("", None)
             k["sprache"] = min(k["sprachen"], key=lambda s: (-k["sprachen"][s], s)) if k["sprachen"] else ""
-        return {n: k for n, k in alle.items() if server_gueltig(k["server"]) and k["server"] not in self.ausnahmen}
+        return {n: k for n, k in alle.items() if server_gueltig(k["server"]) and k["server"] not in self.ausnahmen
+                and n not in self.ausgenommen}
 
     def pruefe_konto(self, s, k):
         a = s.hole(f"/api/v1/accounts/lookup?acct={quote(k['name'])}")
@@ -1168,6 +1206,8 @@ class Sammler:
         n, alle = self.db.execute("SELECT coalesce(sum(tag<>'' AND tag<? AND status LIKE 'da%'),0), count(*) FROM konten", (gestern,)).fetchone()
         if n > alle / 20:
             liste.append("Die täglichen Konten sind mehr als einen Tag im Rückstand")
+        if self.ausgenommen_unklar:
+            liste.append("Die Liste der ausgenommenen Konten hat unlesbare Zeilen")
         if shutil.disk_usage(self.wurzel).free / 1e9 < 4 * self.k["erhebung"]["mindestens_frei_gb"]:
             liste.append("Der Speicherplatz wird knapp")
         return liste
@@ -1196,6 +1236,8 @@ class Sammler:
         print(f"Konten: {n} in täglicher Abfrage, heute (UTC) gelesen: {heute}")
         for z in self.db.execute("SELECT server, count(*) n FROM konten WHERE ' '||gruppen||' ' LIKE '% fall %' GROUP BY 1"):
             print(f"  davon Fall {z['server']}: {z['n']}")
+        if self.ausgenommen:
+            print(f"  nach Widerspruch ausgenommen: {len(self.ausgenommen)}")
         print("\nLetzte Läufe")
         for z in self.db.execute("SELECT * FROM laeufe WHERE id IN (SELECT max(id) FROM laeufe GROUP BY art) ORDER BY id"):
             print(f"  {z['art']:12}{alter(z['beginn']):>16}  {z['anfragen']} Anfragen, {(z['empfangen'] or 0) / 1e6:.1f} MB, {z['ergebnis']}")
@@ -1306,6 +1348,18 @@ def aus_altbestand(ordner, ausgabe):
     print(f"{dateien} Dateien, {len(gesehen)} Beiträge, {len(konten)} Konten nach {ausgabe}")
 
 
+def nimm_konto_aus(wurzel, angabe):
+    """Trägt ein Konto in die Liste der Widersprüche ein. Wirksam wird sie mit dem nächsten Lauf."""
+    datei, konto = wurzel / AUSGENOMMEN, konto_lesen(angabe)
+    if not konto:
+        raise Hinweis(f"{angabe} ist kein Konto der Form name@instanz")
+    if konto in lies_ausgenommene(datei):
+        raise Hinweis(f"{konto} ist schon ausgenommen")
+    with open(os.open(datei, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as f:
+        f.write(f"{konto}  # {jetzt():%Y-%m-%d}\n")
+    print(f"{konto} wird ab dem nächsten Lauf nicht mehr gezielt abgefragt")
+
+
 def programmstand():
     """Commit, aus dem das Programm läuft, mit + bei Änderungen."""
     try:
@@ -1331,6 +1385,8 @@ def main():
     x = b.add_parser("pruefen", help="prüft Prüfsummen und Lesbarkeit")
     x.add_argument("ordner")
     x.add_argument("--schluessel", help="Datei mit dem privaten Schlüssel, um auch verschlüsselte Dateien zu lesen")
+    x = b.add_parser("ausnehmen", help="nimmt ein Konto nach einem Widerspruch aus der Abfrage")
+    x.add_argument("konto", help="name@instanz")
     x = b.add_parser("altbestand", help="zieht Kandidaten aus der ersten Erhebung")
     x.add_argument("ordner")
     x.add_argument("ausgabe")
@@ -1344,6 +1400,8 @@ def main():
             return aus_altbestand(a.ordner, a.ausgabe)
         with open(a.config, "rb") as f:
             konfig = tomllib.load(f)
+        if a.befehl == "ausnehmen":
+            return nimm_konto_aus(Path(a.daten or konfig["erhebung"]["daten"]).expanduser().resolve(), a.konto)
         STAND = programmstand()
         s = Sammler(konfig, a.daten)
         if a.befehl == "stand":

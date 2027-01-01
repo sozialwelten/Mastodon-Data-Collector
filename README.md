@@ -20,6 +20,20 @@ Abgefragt wird nur, was ohne Anmeldung öffentlich ist. Die Rohdaten werden nich
 
 Instanzen, die Archivierung oder Forschung ausdrücklich untersagen, werden nicht direkt abgefragt. Sie stehen unter `[ausnahmen]` in `config.toml`. Dort steht auch theforkiverse.com, weil diese Instanz am 31.12.2026 schließt. Wer eine Instanz betreibt und dort ebenfalls stehen möchte, kann ein Issue eröffnen oder sich per Mail an sozialwelten@ifwo.eu melden.
 
+## Angaben zum Datenschutz
+
+Verantwortlich ist Michael Karbacher als Einzelperson, ohne Hochschule und ohne Auftrag. Kontakt: sozialwelten@ifwo.eu. Alle Betroffenen einzeln zu benachrichtigen wäre bei dieser Zahl unverhältnismäßig, deshalb stehen die Angaben hier (Art. 14 Abs. 5 lit. b DSGVO).
+
+**Daten.** Kontoname, Profil, öffentliche Beiträge mit Text und Zeitpunkt, Antworten, Boosts, Favoriten und öffentliche Folgelisten. Sie stammen aus den öffentlichen Schnittstellen der Instanzen. Direktnachrichten und Beiträge nur für Follower sind nicht dabei. Öffentliche Beiträge können sensible Angaben enthalten, etwa zu politischer Meinung, Gesundheit oder sexueller Orientierung. Danach wird nicht gesucht, und sie werden keiner Person zugeordnet.
+
+**Rechtsgrundlagen.** Berechtigtes Interesse an wissenschaftlicher Forschung (Art. 6 Abs. 1 lit. f DSGVO). Für sensible Angaben Art. 9 Abs. 2 lit. j DSGVO mit § 27 Abs. 1 BDSG. Für die Kopien der Texte § 60d UrhG. Die Abwägung dazu ist schriftlich festgehalten.
+
+**Empfänger.** Die Daten werden nicht weitergegeben. Sicherungskopien werden nur verschlüsselt bei einem Hosting-Anbieter in der EU abgelegt.
+
+**Löschung.** Texte und Kontonamen werden nach Abschluss der Auswertung gelöscht, spätestens am 31.12.2030. Übernimmt vorher eine Hochschule das Vorhaben, wird die Frist neu geregelt und hier genannt. Erhalten bleiben anonymisierte Ergebnisse, Programm und Dokumentation. Beiträge, die im Fediverse gelöscht wurden, bleiben bis dahin in den verschlüsselten Rohdaten, damit die Erhebung nachprüfbar ist. In der Auswertung werden sie nur gezählt, ihre Texte werden weder ausgewertet noch zitiert.
+
+**Widerspruch und weitere Rechte.** Anfragen zu Auskunft, Berichtigung, Löschung, Einschränkung oder Widerspruch gehen per Mail an sozialwelten@ifwo.eu. Für die Forschung können diese Rechte eingeschränkt sein (§ 27 Abs. 2 BDSG), jede Anfrage wird einzeln geprüft. Nach einem Widerspruch wird das Konto nicht mehr gezielt abgefragt und nicht ausgewertet. Erscheint ein Beitrag weiterhin in einer gelesenen Zeitleiste, bleibt er ungenutzt in den verschlüsselten Rohdaten. Die Liste dieser Konten wird nicht veröffentlicht. Beschwerden nimmt die Berliner Beauftragte für Datenschutz und Informationsfreiheit entgegen.
+
 ## Was erhoben wird
 
 **Zeitleisten.** Alle drei Stunden die öffentliche Zeitleiste einer Heimatinstanz und die lokalen Zeitleisten von vierzehn weiteren Instanzen. Einmal am Tag wird die Zeitleiste der Heimatinstanz 48 Stunden zurückgelesen, weil Mastodon verspätet eingetroffene Beiträge nach ihrem Erstellungsdatum einsortiert. Öffentliche Zeitleisten enthalten keine Boosts und keine Antworten an andere Konten.
@@ -56,6 +70,7 @@ erhebung/     Abrufe ab dem Start
   zustand.sqlite
 panel/        Kandidaten und Ergebnis der Auslosung
 empfaenger.txt
+ausgenommen.txt    Konten nach einem Widerspruch
 wache.json    Stand der Wache
 ```
 
@@ -108,6 +123,7 @@ data-collector stand                     # was erhoben ist und was aussteht
 data-collector auslosen                  # lost das Panel aus
 data-collector pruefen ORDNER            # vergleicht Prüfsummen, liest unverschlüsselte Dateien
 data-collector pruefen ORDNER --schluessel privat.txt    # liest auch verschlüsselte
+data-collector ausnehmen NAME@INSTANZ    # nimmt ein Konto nach einem Widerspruch aus der Abfrage
 data-collector altbestand ORDNER DATEI   # Kandidaten aus der ersten Erhebung
 data-collector --daten ORDNER lauf       # Ausprobieren in einem anderen Ordner
 data-collector-wache stand               # ob ein Alarm bereitliegt und was gerade stört
