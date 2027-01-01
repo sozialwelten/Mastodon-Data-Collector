@@ -37,6 +37,7 @@ HIER = Path(__file__).resolve().parent
 UTC = timezone.utc
 ABBRUCH = threading.Event()
 AUSGENOMMEN = "ausgenommen.txt"
+SICHERUNG = "sicherung.json"
 HOSTNAME = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$")
 NICHT_OEFFENTLICH = (".local", ".localhost", ".internal", ".lan", ".home.arpa", ".onion", ".i2p", ".test")
 
@@ -1206,11 +1207,21 @@ class Sammler:
         n, alle = self.db.execute("SELECT coalesce(sum(tag<>'' AND tag<? AND status LIKE 'da%'),0), count(*) FROM konten", (gestern,)).fetchone()
         if n > alle / 20:
             liste.append("Die täglichen Konten sind mehr als einen Tag im Rückstand")
+        sicherung = self.sicherung()
+        if sicherung and nun - lies_zeit(sicherung.get("zuletzt") or sicherung["begonnen"]) > timedelta(days=2):
+            liste.append("Seit mehr als zwei Tagen ist keine Sicherung gelungen")
+        if sicherung and (sicherung.get("frei") or 1e12) < 30e9:
+            liste.append("In der Nextcloud wird der Platz für die Sicherung knapp")
         if self.ausgenommen_unklar:
             liste.append("Die Liste der ausgenommenen Konten hat unlesbare Zeilen")
         if shutil.disk_usage(self.wurzel).free / 1e9 < 4 * self.k["erhebung"]["mindestens_frei_gb"]:
             liste.append("Der Speicherplatz wird knapp")
         return liste
+
+    def sicherung(self):
+        """Stand der Sicherung, None ohne eingerichtete Sicherung."""
+        datei = self.wurzel / SICHERUNG
+        return json.loads(datei.read_text(encoding="utf-8")) if datei.exists() else None
 
     def zeige_stand(self):
         nun = jetzt()

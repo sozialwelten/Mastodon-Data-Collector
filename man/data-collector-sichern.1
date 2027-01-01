@@ -1,0 +1,45 @@
+.TH DATA-COLLECTOR-SICHERN 1 "2027-01-01" "2.0" "Mastodon Data Collector"
+.SH NAME
+data-collector-sichern \- legt die Daten verschlüsselt in einer Nextcloud ab
+.SH ÜBERSICHT
+.B data-collector-sichern
+[\fB\-\-config\fR \fIDATEI\fR]
+[\fB\-\-daten\fR \fIORDNER\fR]
+[\fB\-\-zugang\fR \fIDATEI\fR]
+[\fIBEFEHL\fR]
+.SH BESCHREIBUNG
+Lädt in einen per Link freigegebenen Ordner hoch, was dort fehlt oder sich geändert hat. Verschlüsselte Rohdaten und Prüfsummen gehen unverändert hinauf, alles andere wird vorher mit \fBage\fR verschlüsselt. Von den Zustandsdatenbanken geht einmal in der Woche ein gepacktes Abbild mit. Jede Datei wird zurückgelesen und verglichen, erst dann gilt sie als gesichert. Einmal in der Woche werden alle Größen in der Ablage verglichen, was fehlt oder abweicht, wird erneut hochgeladen. Gelöscht wird nichts.
+.PP
+Im Dauerbetrieb startet systemd alle sechs Stunden einen Lauf. Gelingt zwei Tage lang keiner, meldet das \fBdata-collector-wache\fR.
+.SH BEFEHLE
+.TP
+.B lauf
+Lädt hoch, was fehlt. Gilt auch ohne Angabe eines Befehls.
+.TP
+.B stand
+Zeigt die letzte vollständige Sicherung, den freien Platz und den letzten Fehler.
+.SH DATEIEN
+.TP
+.I ~/.config/data-collector/nextcloud
+Zwei Zeilen: der Link der Freigabe und ihr Passwort. Die Freigabe muss das Bearbeiten erlauben, die Nextcloud mindestens Version 29 haben.
+.TP
+.I sicherung.json
+Stand der Sicherung im Datenordner.
+.TP
+.I sicherung/stand.sqlite
+Welche Dateien gesichert sind, mit Größe und Prüfsumme.
+.SH WIEDERHERSTELLEN
+Den Ordner herunterladen und Dateien mit der Endung \fI.age\fR mit dem privaten Schlüssel öffnen:
+.PP
+.nf
+age \-d \-i privat.txt zustand.sqlite.gz.age | gunzip > zustand.sqlite
+.fi
+.PP
+Rohdaten bleiben verschlüsselt liegen und lassen sich mit \fBdata-collector pruefen\fR lesen.
+.SH RÜCKGABEWERT
+0, wenn alles gesichert ist, sonst 1.
+.SH SIEHE AUCH
+.BR data-collector (1),
+.BR data-collector-wache (1),
+.BR age (1),
+.BR systemctl (1)

@@ -171,10 +171,12 @@ class Wache:
                 luecken += db.execute("SELECT beginn, ende FROM ohne_netz WHERE ende>=? ORDER BY beginn", (seit,)).fetchall()
         dauer = f"{sum((lies_zeit(e) - lies_zeit(b)).total_seconds() for b, e in luecken) / 3600:.1f}".replace(".", ",")
         self.z["woche"] = woche
+        g = self.s.sicherung() or {}
+        gesichert = f"Gesichert: {g['bytes'] / 1e9:.1f} GB, zuletzt {ortszeit(g['zuletzt'])}. ".replace(".", ",", 1) if g.get("zuletzt") else ""
         punkt = lambda n: f"{n:,}".replace(",", ".")
         self.schreibe(f"Data Collector, die letzten sieben Tage: {punkt(laeufe[0])} Läufe, davon {laeufe[3]} abgebrochen, "
                       f"{punkt(laeufe[1])} Anfragen, {punkt(round(laeufe[2] / 1e6))} MB empfangen. "
-                      + (f"Ohne Netz: {len(luecken)} Mal, zusammen {dauer} Stunden. " if luecken else "Keine Zeit ohne Netz. ")
+                      + (f"Ohne Netz: {len(luecken)} Mal, zusammen {dauer} Stunden. " if luecken else "Keine Zeit ohne Netz. ") + gesichert
                       + ("Offene Störungen: " + kurz(self.z["stoerungen"]) if self.z.get("stoerungen") else "Keine Störung offen."))
 
     # ---- Ablauf

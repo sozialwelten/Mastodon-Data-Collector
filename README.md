@@ -72,6 +72,7 @@ panel/        Kandidaten und Ergebnis der Auslosung
 empfaenger.txt
 ausgenommen.txt    Konten nach einem Widerspruch
 wache.json    Stand der Wache
+sicherung.json, sicherung/    Stand der Sicherung
 ```
 
 Rohdaten werden schon beim Schreiben verschlüsselt. Auf dem Rechner, der erhebt, liegt dafür nur der öffentliche Schlüssel. Lesen lassen sie sich allein mit dem privaten Schlüssel, der an einen anderen Ort gehört. Fehlt der öffentliche Schlüssel, wird nichts erhoben. `zustand.sqlite` und `panel/` bleiben unverschlüsselt, weil jeder Lauf sie braucht. Sie enthalten Kontonamen und Adressen von Beiträgen, aber keine Beitragstexte.
@@ -96,12 +97,19 @@ Bemerkt der Rechner selbst eine Störung, meldet er sie sofort, etwa eine nicht 
 
 Die Wache ist vom Erheben getrennt. Nur sie meldet sich bei einer Instanz an, mit einem Zugang, der allein schreiben darf (`write:statuses`). Wer die Nachrichten bekommt, steht unter `[wache]` in `config.toml`.
 
+## Sicherung
+
+`sichern.py` legt die Daten in einer Nextcloud ab. Dafür genügt ein einzelner Ordner, der dort per Link mit Passwort und dem Recht zum Bearbeiten freigegeben ist. Der Rechner bekommt so keinen Zugang zum übrigen Konto.
+
+Alle sechs Stunden geht hinauf, was noch fehlt. Was auf dem Rechner unverschlüsselt liegt, wird vorher mit demselben öffentlichen Schlüssel verschlüsselt wie die Rohdaten, nur die Prüfsummenlisten bleiben lesbar. Jede Datei wird zurückgelesen und verglichen. Gelöscht wird nichts. Gelingt zwei Tage lang keine Sicherung, kommt eine Nachricht der Wache.
+
 ## Einrichten
 
 ```bash
 ./einrichten                  # Befehle und Manpages
 ./einrichten --zeitplan       # dazu ein Lauf alle zehn Minuten über systemd
 ./einrichten --wache DATEI    # dazu der Alarm, DATEI enthält MASTODON_INSTANCE und MASTODON_TOKEN
+./einrichten --sicherung      # dazu die Sicherung, Link und Passwort stehen in ~/.config/data-collector/nextcloud
 ```
 
 Datenordner, Zeitraum und Instanzen stehen in `config.toml`.
@@ -127,9 +135,10 @@ data-collector ausnehmen NAME@INSTANZ    # nimmt ein Konto nach einem Widerspruc
 data-collector altbestand ORDNER DATEI   # Kandidaten aus der ersten Erhebung
 data-collector --daten ORDNER lauf       # Ausprobieren in einem anderen Ordner
 data-collector-wache stand               # ob ein Alarm bereitliegt und was gerade stört
+data-collector-sichern stand             # was zuletzt gesichert wurde
 ```
 
-Näheres in `man data-collector` und `man data-collector-wache`.
+Näheres in `man data-collector`, `man data-collector-wache` und `man data-collector-sichern`.
 
 ## Lizenz
 

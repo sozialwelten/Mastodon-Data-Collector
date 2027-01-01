@@ -2,19 +2,59 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Richtet den Befehl data-collector samt Manpage ein, mit --zeitplan auch den Dauerbetrieb über systemd.
 # --wache DATEI richtet stattdessen den Alarm ein. Die Datei enthält MASTODON_INSTANCE und MASTODON_TOKEN.
+# --sicherung richtet stattdessen die Sicherung in eine Nextcloud ein. Der Zugang steht in ~/.config/data-collector/nextcloud.
 set -euo pipefail
 hier=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 ziel=~/bin; [ -d "$ziel" ] || ziel=~/.local/bin
 mkdir -p "$ziel" ~/.local/share/man/man1
 ln -sfn "$hier/data_collector.py" "$ziel/data-collector"
 ln -sfn "$hier/wache.py" "$ziel/data-collector-wache"
+ln -sfn "$hier/sichern.py" "$ziel/data-collector-sichern"
 ln -sfn "$hier/man/data-collector.1" ~/.local/share/man/man1/data-collector.1
 ln -sfn "$hier/man/data-collector-wache.1" ~/.local/share/man/man1/data-collector-wache.1
-echo "Befehle eingerichtet: $ziel/data-collector, $ziel/data-collector-wache"
+ln -sfn "$hier/man/data-collector-sichern.1" ~/.local/share/man/man1/data-collector-sichern.1
+echo "Befehle eingerichtet: $ziel/data-collector, $ziel/data-collector-wache, $ziel/data-collector-sichern"
 command -v age >/dev/null || echo "Es fehlt noch das Programm age: sudo apt install age"
-[ "${1:-}" = --zeitplan ] || [ "${1:-}" = --wache ] || exit 0
+[ "${1:-}" = --zeitplan ] || [ "${1:-}" = --wache ] || [ "${1:-}" = --sicherung ] || exit 0
 
 daten=$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["erhebung"]["daten"])' "$hier/config.toml")
+if [ "$1" = --sicherung ]; then
+[ -r ~/.config/data-collector/nextcloud ] || { echo "Es fehlt ~/.config/data-collector/nextcloud mit Link und Passwort"; exit 1; }
+sudo tee /etc/systemd/system/data-collector-sichern.service >/dev/null <<UNIT
+[Unit]
+Description=Sicherung des Mastodon Data Collector in die Nextcloud
+RequiresMountsFor=$daten
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=$(id -un)
+ExecStart=/usr/bin/python3 "$hier/sichern.py"
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=$daten
+UNIT
+sudo tee /etc/systemd/system/data-collector-sichern.timer >/dev/null <<UNIT
+[Unit]
+Description=Sicherung des Mastodon Data Collector alle sechs Stunden
+
+[Timer]
+OnCalendar=0/6:20
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl enable --now data-collector-sichern.timer
+systemctl list-timers data-collector-sichern.timer --no-pager | sed -n 1,2p
+exit 0
+fi
 if [ "$1" = --wache ]; then
 zugang=$(readlink -e "${2:?Es fehlt die Datei mit dem Zugang}") || { echo "Datei nicht gefunden: $2"; exit 1; }
 sudo tee /etc/systemd/system/data-collector-wache@.service >/dev/null <<UNIT
